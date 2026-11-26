@@ -36,27 +36,27 @@ const CATALOG = {
   },
   adria: {
     key: 'adria',
-    file: './adria_optima_425.glb',
+    file: './adria_optima_425.glb?v=2',
     fileName: 'adria_optima_425.glb',
     title: 'Adria Óptima 425',
     shortTitle: 'Adria 425',
     desc: 'Modelo 3D original de la Adria Óptima 425 (años 90) con sus cotas y nodos extraídos del .glb.',
     spec: {
       name: 'Adria Óptima 425',
-      bodyLength: 4.250,
-      drawbarLength: 1.050,
+      bodyLength: 4.246,
+      drawbarLength: 1.368,
       width: 2.100,
-      roofHeight: 2.480,
-      floorHeight: 0.540,
+      roofHeight: 2.530,
+      floorHeight: 0.700,
       frontSlope: 0.280,
-      hitchHeight: 0.380,
-      axleDist: 3.320,
-      trackWidth: 1.700,
-      wheelDiameter: 0.580,
-      wheelWidth: 0.175,
+      hitchHeight: 0.390,
+      axleDist: 3.496,
+      trackWidth: 1.926,
+      wheelDiameter: 0.560,
+      wheelWidth: 0.165,
       suspensionTravel: 0.055,
-      cgHeight: 1.020,
-      cgOffset: 0.240,
+      cgHeight: 1.000,
+      cgOffset: 0.230,
       jackknifeAngle: 78,
     },
   },
@@ -122,7 +122,7 @@ function clampParams(p) {
 
   p.wheelDiameter = clamp(p.wheelDiameter, 0.45, 0.82);
   p.wheelWidth = clamp(p.wheelWidth, 0.135, 0.265);
-  p.trackWidth = clamp(p.trackWidth, 1.2, p.width - p.wheelWidth - 0.04);
+  p.trackWidth = clamp(p.trackWidth, 1.2, p.width - p.wheelWidth - 0.004);
   p.suspensionTravel = clamp(p.suspensionTravel, 0.02, 0.15);
 
   p.cgHeight = clamp(p.cgHeight, 0.55, p.roofHeight - 0.25);

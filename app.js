@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 
 // ============================================================
@@ -154,7 +152,7 @@ scene.add(hemiLight);
 const keyLight = new THREE.DirectionalLight(0xfff6ea, 1.85);
 keyLight.position.set(8, 12, 6);
 keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.mapSize.set(1024, 1024);
 keyLight.shadow.camera.near = 1;
 keyLight.shadow.camera.far = 32;
 keyLight.shadow.camera.left = -10;
@@ -1141,37 +1139,54 @@ function rebuildAll() {
   updateHeaderAndDerived();
 }
 
-// Load original Hobby 460 UFe GLB in background so user can toggle it
-const loader = new GLTFLoader();
-loader.load(
-  './hobby_460_ufe.glb',
-  (gltf) => {
-    originalGlbModel = gltf.scene;
-    originalGlbModel.visible = useOriginalGlb;
-    originalGlbModel.traverse((child) => {
-      if (child.isMesh) {
-        child.castShadow = true;
-        child.receiveShadow = true;
-        const isBody =
-          child.name.toLowerCase().includes('body') ||
-          (child.parent && child.parent.name.toLowerCase().includes('body'));
-        if (isBody) {
-          originalGlbBodyMeshes.push(child);
-          originalGlbMaterials.set(child, child.material);
-        }
-      }
+// Lazy-load original Hobby 460 UFe GLB only when the user enables it
+let originalGlbLoading = false;
+async function ensureOriginalGlbLoaded() {
+  if (originalGlbModel || originalGlbLoading) return;
+  originalGlbLoading = true;
+  exportStatus.textContent = 'Cargando malla hobby_460_ufe.glb…';
+  try {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const loader = new GLTFLoader();
+    await new Promise((resolve, reject) => {
+      loader.load(
+        './hobby_460_ufe.glb',
+        (gltf) => {
+          originalGlbModel = gltf.scene;
+          originalGlbModel.visible = useOriginalGlb;
+          originalGlbModel.traverse((child) => {
+            if (child.isMesh) {
+              child.castShadow = true;
+              child.receiveShadow = true;
+              const isBody =
+                child.name.toLowerCase().includes('body') ||
+                (child.parent && child.parent.name.toLowerCase().includes('body'));
+              if (isBody) {
+                originalGlbBodyMeshes.push(child);
+                originalGlbMaterials.set(child, child.material);
+              }
+            }
+          });
+          modelHost.add(originalGlbModel);
+          applyXRay(chkXray.checked);
+          exportStatus.textContent = '';
+          resolve();
+        },
+        undefined,
+        reject
+      );
     });
-    modelHost.add(originalGlbModel);
-    applyXRay(chkXray.checked);
-    loadingOverlay.classList.add('hidden');
-  },
-  undefined,
-  () => {
-    // Even if GLB fails (e.g. opened locally without file), parametric mode works!
+  } catch (err) {
+    console.warn('No se pudo cargar hobby_460_ufe.glb:', err);
+    useOriginalGlb = false;
+    chkUseGlb.checked = false;
     chkUseGlb.disabled = true;
-    loadingOverlay.classList.add('hidden');
+    exportStatus.textContent = 'No se pudo cargar el .glb original (usa un servidor local o GitHub Pages).';
+    rebuildAll();
+  } finally {
+    originalGlbLoading = false;
   }
-);
+}
 
 // ============================================================
 // Parametric Controls Definition & Binding
@@ -1299,7 +1314,7 @@ function updateHeaderAndDerived() {
 // ============================================================
 const exportStatus = document.getElementById('export-status');
 
-document.getElementById('btn-export-glb').addEventListener('click', () => {
+document.getElementById('btn-export-glb').addEventListener('click', async () => {
   if (!parametricRoot) return;
   exportStatus.textContent = 'Generando archivo .glb…';
 
@@ -1307,28 +1322,35 @@ document.getElementById('btn-export-glb').addEventListener('click', () => {
   const wasXray = chkXray.checked;
   if (wasXray) applyXRay(false);
 
-  const exporter = new GLTFExporter();
-  exporter.parse(
-    parametricRoot,
-    (result) => {
-      if (wasXray) applyXRay(true);
-      const blob = new Blob([result], { type: 'model/gltf-binary' });
-      const slug = params.name
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_|_$/g, '');
-      triggerDownload(blob, `${slug || 'caravana_medida'}.glb`);
-      exportStatus.textContent = `Descargado ${slug || 'caravana_medida'}.glb con todos los nodos Godot 4.`;
-    },
-    (err) => {
-      if (wasXray) applyXRay(true);
-      console.error('Error exportando GLB:', err);
-      exportStatus.textContent = 'Error al exportar el .glb.';
-    },
-    { binary: true }
-  );
+  try {
+    const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+    const exporter = new GLTFExporter();
+    exporter.parse(
+      parametricRoot,
+      (result) => {
+        if (wasXray) applyXRay(true);
+        const blob = new Blob([result], { type: 'model/gltf-binary' });
+        const slug = params.name
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_|_$/g, '');
+        triggerDownload(blob, `${slug || 'caravana_medida'}.glb`);
+        exportStatus.textContent = `Descargado ${slug || 'caravana_medida'}.glb con todos los nodos Godot 4.`;
+      },
+      (err) => {
+        if (wasXray) applyXRay(true);
+        console.error('Error exportando GLB:', err);
+        exportStatus.textContent = 'Error al exportar el .glb.';
+      },
+      { binary: true }
+    );
+  } catch (err) {
+    if (wasXray) applyXRay(true);
+    console.error('Error cargando GLTFExporter:', err);
+    exportStatus.textContent = 'No se pudo cargar el exportador .glb.';
+  }
 });
 
 document.getElementById('btn-export-json').addEventListener('click', () => {
@@ -1530,13 +1552,14 @@ presetBtns.forEach((btn) => {
   });
 });
 
-chkUseGlb.addEventListener('change', () => {
+chkUseGlb.addEventListener('change', async () => {
   useOriginalGlb = chkUseGlb.checked;
   if (useOriginalGlb) {
     activePresetKey = 'hobby460';
     params = { ...PRESETS.hobby460 };
     updatePresetButtons();
     syncParamInputs();
+    await ensureOriginalGlbLoaded();
   }
   rebuildAll();
 });
@@ -1613,8 +1636,14 @@ window.addEventListener('resize', resizeViewport);
 // ============================================================
 // Init & Render Loop
 // ============================================================
-buildParamUI();
-rebuildAll();
+try {
+  buildParamUI();
+  rebuildAll();
+  loadingOverlay.classList.add('hidden');
+} catch (err) {
+  console.error('Error inicializando el visor 3D:', err);
+  loadingOverlay.innerHTML = `<p style="color:#f7ba74;max-width:340px;text-align:center;">Error inicializando el visor 3D: ${err.message}</p>`;
+}
 
 function animate(now) {
   requestAnimationFrame(animate);

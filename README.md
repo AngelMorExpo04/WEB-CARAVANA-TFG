@@ -6,18 +6,18 @@ Aplicación web ligera e interactiva para inspeccionar en 3D el modelo de la car
 
 ## Características
 
-- **Editor paramétrico 3D en tiempo real**: modifica con sliders o valores numéricos exactos el largo de caja, ancho, altura de techo y suelo, inclinación frontal, largo de lanza, altura de rótula, posición del eje, vía, tamaño de rueda, suspensión, ángulo de tijera y centro de gravedad; el modelo 3D, las cotas y los nodos se reconstruyen al instante.
-- **Presets incluidos**: alterna con un clic entre **Hobby 460 UFe**, **Adria Óptima 425 (años 90)** o cualquier configuración a medida, además de poder mostrar la malla `.glb` original de la Hobby 460 UFe.
-- **Exportación directa a `.glb` (Godot 4) y `.json`**: descarga tu caravana parametrizada en formato glTF 2.0 binario (`.glb`) con todos los nodos (`Hitch_Pivot`, `Caravan_Body`, `Axle_Center`, `Wheel_L`, `Wheel_R`, `CG_Marker`) en sus coordenadas exactas para importarla directamente en Godot 4.
+- **3 apartados independientes**:
+  1. **Hobby 460 UFe (Original)**: visualiza el modelo real `hobby_460_ufe.glb` con sus cotas oficiales y nodos Blender → Godot 4.
+  2. **Adria Óptima 425 (Original)**: visualiza el modelo real `adria_optima_425.glb` con sus medidas y nodos extraídos automáticamente del propio `.glb`.
+  3. **Personalizar y Exportar**: elige cualquiera de las dos caravanas como base, modifica en tiempo real todos sus parámetros (caja, lanza, eje/ruedas y centro de gravedad) y guarda la nueva caravana en formato `.glb` (lista para Godot 4) o `.json`.
 - **Control orbital completo**: rotar (clic izquierdo), zoom (rueda) y desplazar (clic derecho).
 - **Vistas de cámara predefinidas**: `3D`, `Lateral`, `Planta`, `Frontal`, `Trasera` y `Eje / CG`.
 - **Cotas 3D sobre el modelo**:
   - **Línea blanca sólida** → Cotas principales / caja.
   - **Línea ámbar discontinua** → Eje, centro de gravedad y referencias.
   - **Marcadores cian** → Nodos técnicos (`Empties`) Blender → Godot 4.
-- **Modo Rayos X**: hace semitransparente la carrocería (`Caravan_Body`) para visualizar internamente el centro de gravedad (`CG_Marker`), el eje (`Axle_Center`) y la vía entre ruedas.
+- **Modo Rayos X**: hace semitransparente la carrocería para visualizar internamente el centro de gravedad (`CG_Marker`), el eje (`Axle_Center`) y la vía entre ruedas.
 - **Cambio de unidades en tiempo real**: alterna entre milímetros (`mm`) y metros (`m`).
-- **Panel técnico interactivo**: al hacer clic en cualquier medida o nodo de la pestaña *Cotas y Nodos*, se resalta su etiqueta 3D y la cámara enfoca esa zona automáticamente.
 
 ---
 

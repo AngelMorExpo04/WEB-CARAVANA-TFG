@@ -1,55 +1,90 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 
 // ============================================================
-// Presets (Blender -> glTF +Y Up / Three.js)
-// Origin (0, 0, 0) = ground directly under hitch ball (rótula)
+// Base Models Catalog (Original GLBs + Default Specs)
+// When each GLB loads, its exact nodes/bounding boxes refine its spec automatically.
 // ============================================================
-const PRESETS = {
-  hobby460: {
-    name: 'Hobby 460 UFe',
-    bodyLength: 5.464,
-    drawbarLength: 1.176,
-    width: 2.300,
-    roofHeight: 2.631,
-    floorHeight: 0.580,
-    frontSlope: 0.350,
-    hitchHeight: 0.390,
-    axleDist: 4.080,
-    trackWidth: 1.850,
-    wheelDiameter: 0.630,
-    wheelWidth: 0.195,
-    suspensionTravel: 0.060,
-    cgHeight: 1.100,
-    cgOffset: 0.280,
-    jackknifeAngle: 78,
+const CATALOG = {
+  hobby: {
+    key: 'hobby',
+    file: './hobby_460_ufe.glb',
+    fileName: 'hobby_460_ufe.glb',
+    title: 'Hobby 460 UFe',
+    shortTitle: 'Hobby 460',
+    desc: 'Modelo 3D original de la Hobby 460 UFe con sus cotas oficiales y nodos Blender → Godot 4.',
+    spec: {
+      name: 'Hobby 460 UFe',
+      bodyLength: 5.464,
+      drawbarLength: 1.176,
+      width: 2.300,
+      roofHeight: 2.631,
+      floorHeight: 0.580,
+      frontSlope: 0.350,
+      hitchHeight: 0.390,
+      axleDist: 4.080,
+      trackWidth: 1.850,
+      wheelDiameter: 0.630,
+      wheelWidth: 0.195,
+      suspensionTravel: 0.060,
+      cgHeight: 1.100,
+      cgOffset: 0.280,
+      jackknifeAngle: 78,
+    },
   },
-  adria425: {
-    name: 'Adria Óptima 425 (90s)',
-    bodyLength: 4.250,
-    drawbarLength: 1.050,
-    width: 2.100,
-    roofHeight: 2.480,
-    floorHeight: 0.540,
-    frontSlope: 0.280,
-    hitchHeight: 0.380,
-    axleDist: 3.320,
-    trackWidth: 1.700,
-    wheelDiameter: 0.580,
-    wheelWidth: 0.175,
-    suspensionTravel: 0.055,
-    cgHeight: 1.020,
-    cgOffset: 0.240,
-    jackknifeAngle: 78,
+  adria: {
+    key: 'adria',
+    file: './adria_optima_425.glb',
+    fileName: 'adria_optima_425.glb',
+    title: 'Adria Óptima 425',
+    shortTitle: 'Adria 425',
+    desc: 'Modelo 3D original de la Adria Óptima 425 (años 90) con sus cotas y nodos extraídos del .glb.',
+    spec: {
+      name: 'Adria Óptima 425',
+      bodyLength: 4.250,
+      drawbarLength: 1.050,
+      width: 2.100,
+      roofHeight: 2.480,
+      floorHeight: 0.540,
+      frontSlope: 0.280,
+      hitchHeight: 0.380,
+      axleDist: 3.320,
+      trackWidth: 1.700,
+      wheelDiameter: 0.580,
+      wheelWidth: 0.175,
+      suspensionTravel: 0.055,
+      cgHeight: 1.020,
+      cgOffset: 0.240,
+      jackknifeAngle: 78,
+    },
   },
 };
 
-let activePresetKey = 'hobby460';
-let params = { ...PRESETS.hobby460 };
-let useOriginalGlb = false;
+// App State
+let currentMode = 'hobby'; // 'hobby' | 'adria' | 'custom'
+let customBaseKey = 'hobby'; // 'hobby' | 'adria'
+let customParams = { ...CATALOG.hobby.spec, name: 'Hobby 460 UFe (A medida)' };
 let unitMode = 'mm';
 let activeHighlightId = null;
+
+// Loaded GLB cache: key -> { scene, bodyMeshes, origMats, spec }
+const glbCache = {};
+const glbLoader = new GLTFLoader();
+
+// ============================================================
+// Math & Spec Helpers
+// ============================================================
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function getActiveSpec() {
+  if (currentMode === 'hobby') return CATALOG.hobby.spec;
+  if (currentMode === 'adria') return CATALOG.adria.spec;
+  return customParams;
+}
 
 function getDerived(p) {
   const totalLength = p.drawbarLength + p.bodyLength;
@@ -95,16 +130,130 @@ function clampParams(p) {
   p.jackknifeAngle = clamp(p.jackknifeAngle, 55, 88);
 }
 
-function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v));
+// Automatically read exact nodes & dimensions from any loaded GLB
+function extractSpecFromGlb(root, fallback) {
+  root.updateMatrixWorld(true);
+  const spec = { ...fallback };
+  const wp = new THREE.Vector3();
+
+  const fullBox = new THREE.Box3().setFromObject(root);
+  if (!fullBox.isEmpty()) {
+    const w = fullBox.max.x - fullBox.min.x;
+    const h = fullBox.max.y;
+    const totalLen = Math.abs(fullBox.min.z);
+    if (w > 1.2 && w < 3.5) spec.width = round3(w);
+    if (h > 1.5 && h < 4.0) spec.roofHeight = round3(h);
+
+    // Find main body shell mesh to separate drawbarLength, bodyLength & floorHeight
+    let bestShellBox = null;
+    let bestScore = -1;
+    root.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const n = (obj.name || '').toLowerCase();
+      if (n.includes('wheel')) return;
+      const b = new THREE.Box3().setFromObject(obj);
+      const bx = b.max.x - b.min.x;
+      const by = b.max.y - b.min.y;
+      const bz = b.max.z - b.min.z;
+      // Main shell spans almost full width & reaches near roofHeight, and doesn't reach Z=0
+      if (bx > spec.width * 0.85 && b.max.y > spec.roofHeight * 0.88 && b.max.z < -0.45) {
+        const vol = bx * by * bz;
+        if (vol > bestScore) {
+          bestScore = vol;
+          bestShellBox = b;
+        }
+      }
+    });
+
+    if (bestShellBox) {
+      const drawbar = Math.abs(bestShellBox.max.z);
+      const bodyLen = bestShellBox.max.z - bestShellBox.min.z;
+      const floorH = bestShellBox.min.y;
+      if (drawbar >= 0.5 && drawbar <= 2.2) spec.drawbarLength = round3(drawbar);
+      if (bodyLen >= 2.0 && bodyLen <= 9.0) spec.bodyLength = round3(bodyLen);
+      if (floorH >= 0.3 && floorH <= 1.0) spec.floorHeight = round3(floorH);
+    } else if (totalLen > 2.5 && totalLen < 11.0) {
+      spec.drawbarLength = round3(Math.max(0.7, totalLen - spec.bodyLength));
+    }
+  }
+
+  const hitchNode = root.getObjectByName('Hitch_Pivot');
+  if (hitchNode) {
+    hitchNode.getWorldPosition(wp);
+    if (wp.y > 0.2 && wp.y < 0.8) spec.hitchHeight = round3(wp.y);
+  }
+
+  const axleNode = root.getObjectByName('Axle_Center');
+  if (axleNode) {
+    axleNode.getWorldPosition(wp);
+    if (Math.abs(wp.z) > 1.0) spec.axleDist = round3(Math.abs(wp.z));
+    if (wp.y > 0.2 && wp.y < 0.6) spec.wheelDiameter = round3(wp.y * 2);
+  }
+
+  const wheelL = root.getObjectByName('Wheel_L');
+  const wheelR = root.getObjectByName('Wheel_R');
+  if (wheelL && wheelR) {
+    const pL = new THREE.Vector3();
+    const pR = new THREE.Vector3();
+    wheelL.getWorldPosition(pL);
+    wheelR.getWorldPosition(pR);
+    const track = Math.abs(pR.x - pL.x);
+    if (track > 1.0 && track < 3.0) spec.trackWidth = round3(track);
+
+    const wb = new THREE.Box3().setFromObject(wheelL);
+    if (!wb.isEmpty()) {
+      const wd = wb.max.y - wb.min.y;
+      const ww = wb.max.x - wb.min.x;
+      if (wd > 0.4 && wd < 0.9) spec.wheelDiameter = round3(wd);
+      if (ww > 0.1 && ww < 0.35) spec.wheelWidth = round3(ww);
+    }
+  }
+
+  const cgNode = root.getObjectByName('CG_Marker');
+  if (cgNode) {
+    cgNode.getWorldPosition(wp);
+    if (wp.y > 0.4 && wp.y < 2.2) spec.cgHeight = round3(wp.y);
+    const cgDist = Math.abs(wp.z);
+    if (cgDist > 0.5) spec.cgOffset = round3(spec.axleDist - cgDist);
+  }
+
+  return spec;
 }
+
+function round3(v) {
+  return Math.round(v * 1000) / 1000;
+}
+
+// ============================================================
+// DOM References
+// ============================================================
+const viewport = document.getElementById('viewport');
+const loadingOverlay = document.getElementById('loading-overlay');
+const loadingText = document.getElementById('loading-text');
+const modelTitleEl = document.getElementById('model-title');
+const modelSubtitleEl = document.getElementById('model-subtitle');
+const sidebarHeadingEl = document.getElementById('sidebar-heading');
+const bannerTitleEl = document.getElementById('banner-title');
+const bannerDescEl = document.getElementById('banner-desc');
+const paneViewer = document.getElementById('pane-viewer');
+const paneCustom = document.getElementById('pane-custom');
+const dimListEl = document.getElementById('dim-list');
+const nodesListEl = document.getElementById('nodes-list');
+const derivedEl = document.getElementById('derived-readout');
+const exportStatus = document.getElementById('export-status');
+const customNameInput = document.getElementById('custom-name-input');
+
+const chkOfficial = document.getElementById('chk-official');
+const chkEstimated = document.getElementById('chk-estimated');
+const chkNodes = document.getElementById('chk-nodes');
+const chkJackknife = document.getElementById('chk-jackknife');
+const chkXray = document.getElementById('chk-xray');
+const chkGrid = document.getElementById('chk-grid');
+const unitSelect = document.getElementById('unit-select');
 
 // ============================================================
 // Scene, Camera, Renderers
 // ============================================================
-const viewport = document.getElementById('viewport');
-const loadingOverlay = document.getElementById('loading-overlay');
-
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x111317, 18, 48);
 
@@ -192,12 +341,7 @@ const officialGroup = new THREE.Group();
 const estimatedGroup = new THREE.Group();
 const nodesGroup = new THREE.Group();
 const jackknifeGroup = new THREE.Group();
-
 scene.add(modelHost, officialGroup, estimatedGroup, nodesGroup, jackknifeGroup);
-
-let originalGlbModel = null;
-let originalGlbBodyMeshes = [];
-const originalGlbMaterials = new Map();
 
 let parametricRoot = null;
 let parametricBodyMeshes = [];
@@ -207,22 +351,23 @@ let dimensionRecords = [];
 let nodeRecords = [];
 
 // ============================================================
-// Procedural 3D Caravan Generator (Exact Blender -> Godot 4 Nodes)
+// Procedural 3D Caravan Builder (for Personalizar mode & GLB export)
 // ============================================================
-function createCaravanMaterials() {
+function createCaravanMaterials(styleKey = 'hobby') {
+  const isAdria = styleKey === 'adria';
   return {
     shell: new THREE.MeshStandardMaterial({
-      color: 0xeef1f5,
-      roughness: 0.36,
-      metalness: 0.06,
+      color: isAdria ? 0xf2efe6 : 0xeef1f5,
+      roughness: 0.38,
+      metalness: 0.05,
     }),
     skirt: new THREE.MeshStandardMaterial({
-      color: 0x3b414c,
+      color: isAdria ? 0x454952 : 0x3b414c,
       roughness: 0.55,
       metalness: 0.15,
     }),
     stripe: new THREE.MeshStandardMaterial({
-      color: 0xc97b32,
+      color: isAdria ? 0x2d6aa3 : 0xc97b32,
       roughness: 0.4,
       metalness: 0.12,
     }),
@@ -264,40 +409,33 @@ function createCaravanMaterials() {
   };
 }
 
-function buildParametricCaravan(p) {
+function buildParametricCaravan(p, styleKey = 'hobby') {
   const d = getDerived(p);
-  const mats = createCaravanMaterials();
+  const mats = createCaravanMaterials(styleKey);
 
   const root = new THREE.Group();
   root.name = 'Caravan_Root';
 
-  // ---- 1. Hitch_Pivot (Empty for Godot HingeJoint3D) ----
   const hitchPivot = new THREE.Object3D();
   hitchPivot.name = 'Hitch_Pivot';
   hitchPivot.position.set(0, p.hitchHeight, 0);
   root.add(hitchPivot);
 
-  // ---- 2. Axle_Center (Empty) ----
   const axleCenter = new THREE.Object3D();
   axleCenter.name = 'Axle_Center';
   axleCenter.position.set(0, d.wheelRadius, d.axleZ);
   root.add(axleCenter);
 
-  // ---- 3. CG_Marker (Empty) ----
   const cgMarker = new THREE.Object3D();
   cgMarker.name = 'CG_Marker';
   cgMarker.position.set(0, p.cgHeight, d.cgZ);
   root.add(cgMarker);
 
-  // ---- 4. Caravan_Body (Shell + Chassis + Drawbar + Details) ----
   const bodyGroup = new THREE.Group();
   bodyGroup.name = 'Caravan_Body';
   root.add(bodyGroup);
 
   const bodyMeshes = [];
-
-  // Side profile in 2D (x = -z so extrusion maps cleanly to Three.js -Z)
-  // Shape coordinates: sx goes from drawbarLength (front) to totalLength (rear)
   const frontZ = p.drawbarLength;
   const rearZ = d.totalLength;
   const bodyH = p.roofHeight - p.floorHeight;
@@ -320,7 +458,6 @@ function buildParametricCaravan(p) {
     bevelEnabled: false,
     curveSegments: 10,
   });
-  // Rotate so shape +X -> -Z, shape +Y -> +Y, extrusion depth -> X in [-halfWidth, +halfWidth]
   extrudeGeo.rotateY(Math.PI / 2);
   extrudeGeo.translate(-d.halfWidth, 0, 0);
   extrudeGeo.computeVertexNormals();
@@ -332,26 +469,28 @@ function buildParametricCaravan(p) {
   bodyGroup.add(shellMesh);
   bodyMeshes.push(shellMesh);
 
-  // Lower skirt band (left & right)
   const skirtH = Math.min(0.24, bodyH * 0.14);
-  const skirtGeo = new THREE.BoxGeometry(p.width + 0.012, skirtH, p.bodyLength + 0.008);
-  const skirtMesh = new THREE.Mesh(skirtGeo, mats.skirt);
+  const skirtMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(p.width + 0.012, skirtH, p.bodyLength + 0.008),
+    mats.skirt
+  );
   skirtMesh.position.set(0, p.floorHeight + skirtH / 2, -(frontZ + p.bodyLength / 2));
   skirtMesh.castShadow = true;
   skirtMesh.receiveShadow = true;
   bodyGroup.add(skirtMesh);
   bodyMeshes.push(skirtMesh);
 
-  // Decorative accent stripe along sides
   const stripeY = p.floorHeight + bodyH * 0.44;
   const stripeLen = Math.max(0.5, p.bodyLength - 0.18);
-  const stripeGeo = new THREE.BoxGeometry(p.width + 0.014, 0.075, stripeLen);
-  const stripeMesh = new THREE.Mesh(stripeGeo, mats.stripe);
+  const stripeMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(p.width + 0.014, 0.075, stripeLen),
+    mats.stripe
+  );
   stripeMesh.position.set(0, stripeY, -(frontZ + p.bodyLength / 2));
   bodyGroup.add(stripeMesh);
   bodyMeshes.push(stripeMesh);
 
-  // Side windows (auto-count based on bodyLength)
+  // Side windows & door
   const winCount = p.bodyLength >= 5.0 ? 3 : 2;
   const winY = p.floorHeight + bodyH * 0.60;
   const winH = Math.min(0.62, bodyH * 0.30);
@@ -362,23 +501,15 @@ function buildParametricCaravan(p) {
     const frac = (i + 0.5) / winCount;
     const wz = -(frontZ + p.frontSlope + 0.25 + frac * usableLen);
 
-    // Left side window
-    const wLeft = new THREE.Mesh(
-      new THREE.BoxGeometry(0.025, winH, winW),
-      mats.windowGlass
-    );
+    const wLeft = new THREE.Mesh(new THREE.BoxGeometry(0.025, winH, winW), mats.windowGlass);
     wLeft.position.set(-d.halfWidth - 0.004, winY, wz);
     bodyGroup.add(wLeft);
     bodyMeshes.push(wLeft);
 
-    // Right side: put entry door in slot 0 (or middle-front), windows in other slots
     if (i === 0 && p.bodyLength >= 3.2) {
       const doorH = Math.min(1.75, bodyH * 0.84);
       const doorW = Math.min(0.62, winW * 0.85);
-      const doorFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(0.022, doorH, doorW),
-        mats.frame
-      );
+      const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.022, doorH, doorW), mats.frame);
       doorFrame.position.set(d.halfWidth + 0.003, p.floorHeight + doorH / 2 + 0.04, wz);
       bodyGroup.add(doorFrame);
       bodyMeshes.push(doorFrame);
@@ -399,36 +530,27 @@ function buildParametricCaravan(p) {
       bodyGroup.add(doorWin);
       bodyMeshes.push(doorWin);
     } else {
-      const wRight = new THREE.Mesh(
-        new THREE.BoxGeometry(0.025, winH, winW),
-        mats.windowGlass
-      );
+      const wRight = new THREE.Mesh(new THREE.BoxGeometry(0.025, winH, winW), mats.windowGlass);
       wRight.position.set(d.halfWidth + 0.004, winY, wz);
       bodyGroup.add(wRight);
       bodyMeshes.push(wRight);
     }
   }
 
-  // Front window (angled to match frontSlope)
+  // Front window
   const slopeDy = p.roofHeight - slopeStartY;
   const slopeLen = Math.hypot(p.frontSlope, slopeDy);
   const slopeAngle = Math.atan2(p.frontSlope, slopeDy);
-  const frontWinW = Math.min(1.35, p.width * 0.60);
-  const frontWinH = Math.min(0.58, slopeLen * 0.46);
   const frontWin = new THREE.Mesh(
-    new THREE.BoxGeometry(frontWinW, frontWinH, 0.025),
+    new THREE.BoxGeometry(Math.min(1.35, p.width * 0.60), Math.min(0.58, slopeLen * 0.46), 0.025),
     mats.windowGlass
   );
-  frontWin.position.set(
-    0,
-    slopeStartY + slopeDy * 0.50,
-    -(frontZ + p.frontSlope * 0.50) + 0.006
-  );
+  frontWin.position.set(0, slopeStartY + slopeDy * 0.50, -(frontZ + p.frontSlope * 0.50) + 0.006);
   frontWin.rotation.x = -slopeAngle;
   bodyGroup.add(frontWin);
   bodyMeshes.push(frontWin);
 
-  // Rear window & tail lights
+  // Rear window & lights
   const rearWin = new THREE.Mesh(
     new THREE.BoxGeometry(Math.min(1.2, p.width * 0.52), winH * 0.9, 0.025),
     mats.windowGlass
@@ -451,7 +573,7 @@ function buildParametricCaravan(p) {
     bodyMeshes.push(ambLight);
   });
 
-  // Wheel arch fenders on both sides
+  // Wheel arches
   const archR = d.wheelRadius + p.suspensionTravel + 0.03;
   [-1, 1].forEach((side) => {
     const archGeo = new THREE.TorusGeometry(archR, 0.032, 8, 22, Math.PI);
@@ -462,53 +584,35 @@ function buildParametricCaravan(p) {
     bodyMeshes.push(arch);
   });
 
-  // ---- Chassis rails + A-Frame Drawbar (Lanza en V) ----
+  // Chassis & A-frame drawbar
   const railX = Math.min(d.halfTrack - 0.18, d.halfWidth * 0.62);
   const railY = Math.max(d.wheelRadius + 0.06, p.floorHeight - 0.06);
   const railLen = p.bodyLength * 0.88;
   [-1, 1].forEach((side) => {
-    const rail = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 0.10, railLen),
-      mats.steel
-    );
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.10, railLen), mats.steel);
     rail.position.set(side * railX, railY, -(frontZ + railLen / 2));
     rail.castShadow = true;
     bodyGroup.add(rail);
-  });
 
-  // A-frame beams from (0, hitchHeight, 0) to (±railX, railY, -frontZ)
-  [-1, 1].forEach((side) => {
     const start = new THREE.Vector3(0, p.hitchHeight, 0);
     const end = new THREE.Vector3(side * railX, railY, -frontZ - 0.05);
     const diff = new THREE.Vector3().subVectors(end, start);
-    const beamLen = diff.length();
-    const beam = new THREE.Mesh(
-      new THREE.BoxGeometry(0.055, 0.085, beamLen),
-      mats.steel
-    );
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.085, diff.length()), mats.steel);
     beam.position.copy(start).add(end).multiplyScalar(0.5);
     beam.lookAt(end);
     beam.castShadow = true;
     bodyGroup.add(beam);
   });
 
-  // Hitch coupler head at (0, hitchHeight, 0)
-  const coupler = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.042, 0.048, 0.14, 14),
-    mats.frame
-  );
+  const coupler = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.14, 14), mats.frame);
   coupler.rotation.x = Math.PI / 2;
   coupler.position.set(0, p.hitchHeight, -0.05);
   bodyGroup.add(coupler);
 
-  const hitchBall = new THREE.Mesh(
-    new THREE.SphereGeometry(0.036, 14, 14),
-    mats.steel
-  );
+  const hitchBall = new THREE.Mesh(new THREE.SphereGeometry(0.036, 14, 14), mats.steel);
   hitchBall.position.set(0, p.hitchHeight, 0);
   bodyGroup.add(hitchBall);
 
-  // Retractable jockey wheel at jockeyZ
   const jockeyPost = new THREE.Mesh(
     new THREE.CylinderGeometry(0.022, 0.022, Math.max(0.24, p.hitchHeight - 0.08), 12),
     mats.steel
@@ -516,15 +620,11 @@ function buildParametricCaravan(p) {
   jockeyPost.position.set(0.06, p.hitchHeight * 0.56, d.jockeyZ);
   bodyGroup.add(jockeyPost);
 
-  const jockeyWheel = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.095, 0.095, 0.048, 16),
-    mats.tire
-  );
+  const jockeyWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.048, 16), mats.tire);
   jockeyWheel.rotation.z = Math.PI / 2;
   jockeyWheel.position.set(0.06, Math.max(0.11, p.hitchHeight - 0.22), d.jockeyZ);
   bodyGroup.add(jockeyWheel);
 
-  // Transverse axle tube
   const axleTube = new THREE.Mesh(
     new THREE.CylinderGeometry(0.036, 0.036, p.trackWidth - p.wheelWidth * 0.5, 14),
     mats.steel
@@ -533,7 +633,7 @@ function buildParametricCaravan(p) {
   axleTube.position.set(0, d.wheelRadius, d.axleZ);
   bodyGroup.add(axleTube);
 
-  // ---- 5 & 6. Wheel_L & Wheel_R (Separate objects with origin at center) ----
+  // Separate Wheel_L & Wheel_R objects
   function createWheel(name, xPos) {
     const wGroup = new THREE.Group();
     wGroup.name = name;
@@ -580,11 +680,8 @@ function disposeObject3D(obj) {
     }
     if (child.geometry) child.geometry.dispose();
     if (child.material) {
-      if (Array.isArray(child.material)) {
-        child.material.forEach((m) => m.dispose());
-      } else {
-        child.material.dispose();
-      }
+      if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+      else child.material.dispose();
     }
   });
 }
@@ -598,7 +695,62 @@ function clearGroup(group) {
 }
 
 // ============================================================
-// Helpers for 3D Dimension Lines & Labels
+// GLB Loader with Cache & Automatic Spec Extraction
+// ============================================================
+async function loadCatalogGlb(key) {
+  if (glbCache[key]) return glbCache[key];
+
+  const item = CATALOG[key];
+  loadingText.textContent = `Cargando ${item.title} (${item.fileName})…`;
+  loadingOverlay.classList.remove('hidden');
+
+  try {
+    const gltf = await new Promise((resolve, reject) => {
+      glbLoader.load(item.file, resolve, undefined, reject);
+    });
+
+    const model = gltf.scene;
+    const bodyMeshes = [];
+    const origMats = new Map();
+
+    model.traverse((child) => {
+      if (child.isMesh) {
+        child.castShadow = true;
+        child.receiveShadow = true;
+        const isWheel =
+          (child.name && child.name.toLowerCase().includes('wheel')) ||
+          (child.parent && child.parent.name && child.parent.name.toLowerCase().includes('wheel'));
+        if (!isWheel) {
+          bodyMeshes.push(child);
+          origMats.set(child, child.material);
+        }
+      }
+    });
+
+    // Extract exact dimensions from the GLB nodes/geometry (for Adria or any updated GLB)
+    const extracted = extractSpecFromGlb(model, item.spec);
+    CATALOG[key].spec = { ...extracted, name: item.title };
+
+    model.visible = false;
+    modelHost.add(model);
+
+    glbCache[key] = {
+      scene: model,
+      bodyMeshes,
+      origMats,
+      spec: CATALOG[key].spec,
+    };
+    return glbCache[key];
+  } catch (err) {
+    console.warn(`No se pudo cargar ${item.fileName}:`, err);
+    return null;
+  } finally {
+    loadingOverlay.classList.add('hidden');
+  }
+}
+
+// ============================================================
+// 3D Dimensions, Jackknife Arc & Technical Nodes
 // ============================================================
 const COLOR_OFFICIAL = 0xe8edf5;
 const COLOR_ESTIMATED = 0xe59a4a;
@@ -616,45 +768,24 @@ function fmtLength(meters, approx = false) {
 function createLine(p1, p2, color, dashed = false, opacity = 0.9) {
   const geo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
   const mat = dashed
-    ? new THREE.LineDashedMaterial({
-        color,
-        dashSize: 0.12,
-        gapSize: 0.07,
-        transparent: true,
-        opacity,
-      })
-    : new THREE.LineBasicMaterial({
-        color,
-        transparent: true,
-        opacity,
-      });
+    ? new THREE.LineDashedMaterial({ color, dashSize: 0.12, gapSize: 0.07, transparent: true, opacity })
+    : new THREE.LineBasicMaterial({ color, transparent: true, opacity });
   const line = new THREE.Line(geo, mat);
   if (dashed) line.computeLineDistances();
   return line;
 }
 
 function createArrowCone(pos, dir, color) {
-  const geo = new THREE.ConeGeometry(0.032, 0.11, 10);
-  const mat = new THREE.MeshBasicMaterial({ color });
-  const cone = new THREE.Mesh(geo, mat);
+  const cone = new THREE.Mesh(
+    new THREE.ConeGeometry(0.032, 0.11, 10),
+    new THREE.MeshBasicMaterial({ color })
+  );
   cone.position.copy(pos);
   cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
   return cone;
 }
 
-function addDimension({
-  id,
-  name,
-  type = 'official',
-  p1,
-  p2,
-  ext1 = null,
-  ext2 = null,
-  labelPos = null,
-  formatFn,
-  focusPos,
-  focusTarget,
-}) {
+function addDimension({ id, name, type = 'official', p1, p2, ext1 = null, ext2 = null, labelPos = null, formatFn, focusPos, focusTarget }) {
   const isEst = type === 'estimated';
   const color = isEst ? COLOR_ESTIMATED : COLOR_OFFICIAL;
   const parent = isEst ? estimatedGroup : officialGroup;
@@ -665,9 +796,9 @@ function addDimension({
   const unitDir = len > 1e-5 ? dir.clone().normalize() : new THREE.Vector3(0, 1, 0);
 
   const inset = Math.min(0.055, len * 0.25);
-  const lineStart = p1.clone().addScaledVector(unitDir, inset);
-  const lineEnd = p2.clone().addScaledVector(unitDir, -inset);
-  itemGroup.add(createLine(lineStart, lineEnd, color, isEst, 0.95));
+  itemGroup.add(
+    createLine(p1.clone().addScaledVector(unitDir, inset), p2.clone().addScaledVector(unitDir, -inset), color, isEst, 0.95)
+  );
 
   if (len > 0.16) {
     itemGroup.add(createArrowCone(p1.clone().addScaledVector(unitDir, 0.055), unitDir.clone().negate(), color));
@@ -689,28 +820,13 @@ function addDimension({
   el.className = `dim-label ${type}${activeHighlightId === id ? ' highlight' : ''}`;
   el.textContent = formatFn();
   const labelObj = new CSS2DObject(el);
-  labelObj.position.copy(
-    labelPos || new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5)
-  );
+  labelObj.position.copy(labelPos || new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5));
   itemGroup.add(labelObj);
 
   parent.add(itemGroup);
-
-  dimensionRecords.push({
-    id,
-    name,
-    type,
-    formatFn,
-    labelEl: el,
-    group: itemGroup,
-    focusPos,
-    focusTarget,
-  });
+  dimensionRecords.push({ id, name, type, formatFn, labelEl: el, group: itemGroup, focusPos, focusTarget });
 }
 
-// ============================================================
-// Build Dynamic 3D Dimensions, Jackknife Arc & Technical Nodes
-// ============================================================
 function rebuildDimensionsAndNodes(p) {
   clearGroup(officialGroup);
   clearGroup(estimatedGroup);
@@ -722,7 +838,6 @@ function rebuildDimensionsAndNodes(p) {
   const d = getDerived(p);
   const X_SIDE = d.halfWidth + 0.35;
 
-  // 1. Largo total con lanza
   addDimension({
     id: 'total-length',
     name: 'Largo total (con lanza)',
@@ -736,7 +851,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(0, 1.45, -d.totalLength / 2),
   });
 
-  // 2. Largo caja
   addDimension({
     id: 'body-length',
     name: 'Largo caja (Caravan_Body)',
@@ -750,7 +864,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(0, 1.5, -(p.drawbarLength + p.bodyLength / 2)),
   });
 
-  // 3. Lanza en V
   addDimension({
     id: 'drawbar-length',
     name: 'Lanza en V (A-Frame)',
@@ -764,7 +877,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(0, 0.5, -p.drawbarLength / 2),
   });
 
-  // 4. Altura total
   addDimension({
     id: 'total-height',
     name: 'Altura total (techo)',
@@ -778,7 +890,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(0, p.roofHeight / 2, -d.totalLength),
   });
 
-  // 5. Altura suelo caja
   const floorZ = -(p.drawbarLength + Math.min(0.85, p.bodyLength * 0.22));
   addDimension({
     id: 'floor-height',
@@ -793,7 +904,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(1.0, 0.4, floorZ),
   });
 
-  // 6. Ancho total
   addDimension({
     id: 'total-width',
     name: 'Ancho total',
@@ -807,7 +917,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(0, 1.1, -d.totalLength),
   });
 
-  // 7. Rueda
   addDimension({
     id: 'wheel-size',
     name: 'Rueda (Ø × ancho)',
@@ -825,9 +934,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(d.halfTrack, d.wheelRadius, d.axleZ),
   });
 
-  // ---- ESTIMATED / REFERENCE DIMENSIONS ----
-
-  // 8. Rótula - Eje
   addDimension({
     id: 'hitch-to-axle',
     name: 'Distancia rótula – eje',
@@ -841,7 +947,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(0.4, 0.5, d.axleZ / 2),
   });
 
-  // 9. Voladizo trasero
   addDimension({
     id: 'rear-overhang',
     name: 'Voladizo trasero',
@@ -855,7 +960,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(0.4, 0.6, (d.axleZ - d.totalLength) / 2),
   });
 
-  // 10. Vía entre ruedas
   addDimension({
     id: 'track-width',
     name: 'Vía (entre centros de rueda)',
@@ -868,7 +972,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(0, 0.3, d.axleZ),
   });
 
-  // 11. Altura rótula
   addDimension({
     id: 'hitch-height',
     name: 'Altura rótula (Hitch_Pivot)',
@@ -883,7 +986,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(0, p.hitchHeight, -0.2),
   });
 
-  // 12. Centro de gravedad altura
   addDimension({
     id: 'cg-height',
     name: 'Centro de gravedad (altura)',
@@ -896,7 +998,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(0, p.cgHeight * 0.85, d.cgZ),
   });
 
-  // 13. CG respecto al eje
   addDimension({
     id: 'cg-offset',
     name: 'CG respecto al eje',
@@ -910,7 +1011,6 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(0, p.cgHeight * 0.85, (d.cgZ + d.axleZ) / 2),
   });
 
-  // 14. Recorrido suspensión
   addDimension({
     id: 'suspension',
     name: 'Recorrido suspensión',
@@ -925,7 +1025,7 @@ function rebuildDimensionsAndNodes(p) {
     focusTarget: new THREE.Vector3(-d.halfTrack, p.wheelDiameter, d.axleZ),
   });
 
-  // ---- Jackknife Angle Arc ----
+  // Jackknife Angle Arc
   const radius = Math.min(0.88, p.drawbarLength * 0.78);
   const arcY = 0.03;
   const maxAngleRad = THREE.MathUtils.degToRad(p.jackknifeAngle);
@@ -937,13 +1037,7 @@ function rebuildDimensionsAndNodes(p) {
   }
   const arcLine = new THREE.Line(
     new THREE.BufferGeometry().setFromPoints(pts),
-    new THREE.LineDashedMaterial({
-      color: COLOR_ESTIMATED,
-      dashSize: 0.09,
-      gapSize: 0.05,
-      transparent: true,
-      opacity: 0.85,
-    })
+    new THREE.LineDashedMaterial({ color: COLOR_ESTIMATED, dashSize: 0.09, gapSize: 0.05, transparent: true, opacity: 0.85 })
   );
   arcLine.computeLineDistances();
   jackknifeGroup.add(arcLine);
@@ -961,7 +1055,7 @@ function rebuildDimensionsAndNodes(p) {
   jkLbl.position.set(0, arcY + 0.08, -radius - 0.14);
   jackknifeGroup.add(jkLbl);
 
-  // ---- Technical Nodes (Blender -> Godot 4) ----
+  // Technical Nodes
   const f3 = (v) => v.toFixed(3);
   const nodesSpec = [
     {
@@ -985,7 +1079,7 @@ function rebuildDimensionsAndNodes(p) {
       name: 'Caravan_Body',
       blenderCoords: `Y:[+${f3(p.drawbarLength)}, +${f3(d.totalLength)}] Z:[${f3(p.floorHeight)}, ${f3(p.roofHeight)}]`,
       threePos: new THREE.Vector3(0, (p.floorHeight + p.roofHeight) / 2, -(p.drawbarLength + p.bodyLength / 2)),
-      desc: `Ancho ${f3(p.width)} m, largo caja ${f3(p.bodyLength)} m, suelo ${f3(p.floorHeight)} m, techo ${f3(p.roofHeight)} m. Frontal inclinado ${f3(p.frontSlope)} m.`,
+      desc: `Ancho ${f3(p.width)} m, largo caja ${f3(p.bodyLength)} m, suelo ${f3(p.floorHeight)} m, techo ${f3(p.roofHeight)} m.`,
       color: COLOR_NODE,
       hideMarker: true,
     },
@@ -1031,12 +1125,7 @@ function rebuildDimensionsAndNodes(p) {
 
       const sph = new THREE.Mesh(
         new THREE.SphereGeometry(n.id === 'cg' ? 0.068 : 0.048, 16, 16),
-        new THREE.MeshBasicMaterial({
-          color: n.color,
-          depthTest: false,
-          transparent: true,
-          opacity: 0.92,
-        })
+        new THREE.MeshBasicMaterial({ color: n.color, depthTest: false, transparent: true, opacity: 0.92 })
       );
       sph.renderOrder = 10;
       grp.add(sph);
@@ -1044,21 +1133,13 @@ function rebuildDimensionsAndNodes(p) {
       if (n.id === 'cg' || n.id === 'hitch') {
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(0.085, 0.105, 24),
-          new THREE.MeshBasicMaterial({
-            color: n.color,
-            side: THREE.DoubleSide,
-            depthTest: false,
-            transparent: true,
-            opacity: 0.75,
-          })
+          new THREE.MeshBasicMaterial({ color: n.color, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.75 })
         );
         ring.renderOrder = 10;
         grp.add(ring);
       }
 
-      if (n.id === 'origin') {
-        grp.add(new THREE.AxesHelper(0.45));
-      }
+      if (n.id === 'origin') grp.add(new THREE.AxesHelper(0.45));
 
       labelEl = document.createElement('div');
       labelEl.className = `dim-label node${activeHighlightId === `node-${n.id}` ? ' highlight' : ''}`;
@@ -1069,13 +1150,12 @@ function rebuildDimensionsAndNodes(p) {
 
       nodesGroup.add(grp);
     }
-
     nodeRecords.push({ ...n, labelEl });
   });
 }
 
 // ============================================================
-// Model Sync (Parametric vs Original GLB) + X-Ray
+// X-Ray & Active Model Display
 // ============================================================
 function makeXRayMat(mat) {
   const m = mat.clone();
@@ -1086,34 +1166,22 @@ function makeXRayMat(mat) {
 }
 
 function applyXRay(enabled) {
-  // Parametric body
   parametricBodyMeshes.forEach((mesh) => {
-    if (enabled) {
-      const orig = parametricOriginalMats.get(mesh);
-      mesh.material = makeXRayMat(orig);
-      mesh.castShadow = false;
-    } else {
-      mesh.material = parametricOriginalMats.get(mesh);
-      mesh.castShadow = true;
-    }
+    mesh.material = enabled ? makeXRayMat(parametricOriginalMats.get(mesh)) : parametricOriginalMats.get(mesh);
+    mesh.castShadow = !enabled;
   });
-  // Original GLB body
-  originalGlbBodyMeshes.forEach((mesh) => {
-    if (enabled) {
-      const orig = originalGlbMaterials.get(mesh);
-      mesh.material = Array.isArray(orig) ? orig.map(makeXRayMat) : makeXRayMat(orig);
-      mesh.castShadow = false;
-    } else {
-      mesh.material = originalGlbMaterials.get(mesh);
-      mesh.castShadow = true;
-    }
+
+  Object.values(glbCache).forEach((entry) => {
+    entry.bodyMeshes.forEach((mesh) => {
+      const orig = entry.origMats.get(mesh);
+      mesh.material = enabled ? (Array.isArray(orig) ? orig.map(makeXRayMat) : makeXRayMat(orig)) : orig;
+      mesh.castShadow = !enabled;
+    });
   });
 }
 
-function rebuildAll() {
-  clampParams(params);
-
-  // Rebuild parametric mesh
+function rebuildParametricMesh() {
+  clampParams(customParams);
   if (parametricRoot) {
     modelHost.remove(parametricRoot);
     disposeObject3D(parametricRoot);
@@ -1121,71 +1189,104 @@ function rebuildAll() {
   }
   parametricOriginalMats.clear();
 
-  const built = buildParametricCaravan(params);
+  const built = buildParametricCaravan(customParams, customBaseKey);
   parametricRoot = built.root;
   parametricBodyMeshes = built.bodyMeshes;
   parametricBodyMeshes.forEach((m) => parametricOriginalMats.set(m, m.material));
-  parametricRoot.visible = !useOriginalGlb;
+  parametricRoot.visible = currentMode === 'custom';
   modelHost.add(parametricRoot);
-
-  if (originalGlbModel) {
-    originalGlbModel.visible = useOriginalGlb;
-  }
-
-  applyXRay(chkXray.checked);
-  rebuildDimensionsAndNodes(params);
-  renderDimList();
-  renderNodesList();
-  updateHeaderAndDerived();
 }
 
-// Lazy-load original Hobby 460 UFe GLB only when the user enables it
-let originalGlbLoading = false;
-async function ensureOriginalGlbLoaded() {
-  if (originalGlbModel || originalGlbLoading) return;
-  originalGlbLoading = true;
-  exportStatus.textContent = 'Cargando malla hobby_460_ufe.glb…';
-  try {
-    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-    const loader = new GLTFLoader();
-    await new Promise((resolve, reject) => {
-      loader.load(
-        './hobby_460_ufe.glb',
-        (gltf) => {
-          originalGlbModel = gltf.scene;
-          originalGlbModel.visible = useOriginalGlb;
-          originalGlbModel.traverse((child) => {
-            if (child.isMesh) {
-              child.castShadow = true;
-              child.receiveShadow = true;
-              const isBody =
-                child.name.toLowerCase().includes('body') ||
-                (child.parent && child.parent.name.toLowerCase().includes('body'));
-              if (isBody) {
-                originalGlbBodyMeshes.push(child);
-                originalGlbMaterials.set(child, child.material);
-              }
-            }
-          });
-          modelHost.add(originalGlbModel);
-          applyXRay(chkXray.checked);
-          exportStatus.textContent = '';
-          resolve();
-        },
-        undefined,
-        reject
-      );
-    });
-  } catch (err) {
-    console.warn('No se pudo cargar hobby_460_ufe.glb:', err);
-    useOriginalGlb = false;
-    chkUseGlb.checked = false;
-    chkUseGlb.disabled = true;
-    exportStatus.textContent = 'No se pudo cargar el .glb original (usa un servidor local o GitHub Pages).';
-    rebuildAll();
-  } finally {
-    originalGlbLoading = false;
+function syncVisibility() {
+  Object.entries(glbCache).forEach(([key, entry]) => {
+    entry.scene.visible = currentMode === key;
+  });
+  if (parametricRoot) {
+    // Also show parametric as fallback if an original GLB failed to load
+    const glbLoaded = currentMode !== 'custom' && !!glbCache[currentMode];
+    parametricRoot.visible = currentMode === 'custom' || !glbLoaded;
   }
+}
+
+function refreshSceneAndUI(recenterCamera = false) {
+  const spec = getActiveSpec();
+
+  if (currentMode === 'custom') {
+    rebuildParametricMesh();
+  } else if (!glbCache[currentMode]) {
+    // Fallback parametric mesh if GLB unavailable
+    customParams = { ...spec };
+    rebuildParametricMesh();
+  }
+
+  syncVisibility();
+  applyXRay(chkXray.checked);
+  rebuildDimensionsAndNodes(spec);
+  renderDimList();
+  renderNodesList();
+  updateHeaderAndDerived(spec);
+
+  if (recenterCamera) {
+    const iso = getCameraView('iso');
+    animateCameraTo(iso.pos, iso.target);
+  }
+}
+
+// ============================================================
+// Mode Switching (Hobby Original | Adria Original | Personalizar)
+// ============================================================
+async function setMode(mode, baseForCustom = null) {
+  currentMode = mode;
+
+  // Update tabs & HUD pills
+  document.querySelectorAll('.tab-btn').forEach((b) => {
+    const act = b.dataset.mode === mode;
+    b.classList.toggle('active', act);
+    b.setAttribute('aria-selected', String(act));
+  });
+  document.querySelectorAll('.mode-pill').forEach((p) => {
+    const act = p.dataset.mode === mode;
+    p.classList.toggle('active', act);
+    p.setAttribute('aria-selected', String(act));
+  });
+
+  if (mode === 'hobby' || mode === 'adria') {
+    paneViewer.classList.add('active');
+    paneCustom.classList.remove('active');
+
+    const item = CATALOG[mode];
+    sidebarHeadingEl.textContent = `Ficha Técnica · ${item.shortTitle}`;
+    bannerTitleEl.textContent = `${item.title} (Original)`;
+    bannerDescEl.innerHTML = `${item.desc} (<code>${item.fileName}</code>)`;
+
+    await loadCatalogGlb(mode);
+    refreshSceneAndUI(true);
+  } else {
+    paneViewer.classList.remove('active');
+    paneCustom.classList.add('active');
+    sidebarHeadingEl.textContent = 'Editor · Personalizar y Exportar';
+
+    if (baseForCustom) {
+      await loadCustomBase(baseForCustom);
+    } else {
+      refreshSceneAndUI(true);
+    }
+  }
+}
+
+async function loadCustomBase(baseKey) {
+  customBaseKey = baseKey;
+  // Ensure we have extracted exact GLB specs for that base if available
+  await loadCatalogGlb(baseKey);
+  const base = CATALOG[baseKey];
+  customParams = {
+    ...base.spec,
+    name: `${base.title} (A medida)`,
+  };
+  customNameInput.value = customParams.name;
+  updatePresetButtons();
+  syncParamInputs();
+  refreshSceneAndUI(true);
 }
 
 // ============================================================
@@ -1217,7 +1318,7 @@ const PARAM_SCHEMA = {
   ],
 };
 
-const paramInputs = {}; // key -> { range, num }
+const paramInputs = {};
 
 function buildParamUI() {
   Object.entries(PARAM_SCHEMA).forEach(([groupKey, items]) => {
@@ -1229,7 +1330,7 @@ function buildParamUI() {
       wrap.className = 'param-item';
 
       const decimals = item.step < 0.01 ? 3 : item.step < 1 ? 2 : 0;
-      const val = params[item.key];
+      const val = customParams[item.key];
 
       wrap.innerHTML = `
         <div class="param-top">
@@ -1248,15 +1349,8 @@ function buildParamUI() {
       const onChange = (rawVal) => {
         const parsed = parseFloat(rawVal);
         if (Number.isNaN(parsed)) return;
-        params[item.key] = parsed;
-        if (useOriginalGlb) {
-          useOriginalGlb = false;
-          chkUseGlb.checked = false;
-        }
-        activePresetKey = 'custom';
-        params.name = 'Caravana a medida';
-        updatePresetButtons();
-        rebuildAll();
+        customParams[item.key] = parsed;
+        refreshSceneAndUI(false);
         syncParamInputs();
       };
 
@@ -1271,7 +1365,7 @@ function buildParamUI() {
 
 function syncParamInputs() {
   Object.entries(paramInputs).forEach(([key, ctrl]) => {
-    const v = params[key];
+    const v = customParams[key];
     ctrl.range.value = v;
     if (document.activeElement !== ctrl.num) {
       ctrl.num.value = v.toFixed(ctrl.decimals);
@@ -1279,46 +1373,52 @@ function syncParamInputs() {
   });
 }
 
-function updateHeaderAndDerived() {
-  const d = getDerived(params);
-  const titleEl = document.getElementById('model-title');
-  const subEl = document.getElementById('model-subtitle');
-  titleEl.textContent = params.name;
+function updatePresetButtons() {
+  document.querySelectorAll('.preset-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.base === customBaseKey);
+  });
+}
 
-  const modeLabel = useOriginalGlb ? 'Malla .glb original' : 'Modelo paramétrico';
-  subEl.textContent = `${modeLabel} · ${Math.round(d.totalLength * 1000).toLocaleString('es-ES')} × ${Math.round(params.width * 1000).toLocaleString('es-ES')} × ${Math.round(params.roofHeight * 1000).toLocaleString('es-ES')} mm`;
+function updateHeaderAndDerived(spec) {
+  const d = getDerived(spec);
+  modelTitleEl.textContent = spec.name;
 
-  const derivedEl = document.getElementById('derived-readout');
-  derivedEl.innerHTML = `
-    <div class="derived-card">
-      <div class="derived-label">Largo total (con lanza)</div>
-      <div class="derived-val">${fmtLength(d.totalLength)}</div>
-    </div>
-    <div class="derived-card">
-      <div class="derived-label">Voladizo trasero</div>
-      <div class="derived-val">${fmtLength(d.rearOverhang)}</div>
-    </div>
-    <div class="derived-card">
-      <div class="derived-label">Altura interior aprox.</div>
-      <div class="derived-val">${fmtLength(params.roofHeight - params.floorHeight - 0.12)}</div>
-    </div>
-    <div class="derived-card">
-      <div class="derived-label">Radio rueda</div>
-      <div class="derived-val">${fmtLength(d.wheelRadius)}</div>
-    </div>
-  `;
+  const badgeText =
+    currentMode === 'custom'
+      ? `Personalizada (base ${CATALOG[customBaseKey].shortTitle})`
+      : `Modelo .glb original`;
+
+  modelSubtitleEl.textContent = `${badgeText} · ${Math.round(d.totalLength * 1000).toLocaleString('es-ES')} × ${Math.round(spec.width * 1000).toLocaleString('es-ES')} × ${Math.round(spec.roofHeight * 1000).toLocaleString('es-ES')} mm`;
+
+  if (currentMode === 'custom') {
+    derivedEl.innerHTML = `
+      <div class="derived-card">
+        <div class="derived-label">Largo total (con lanza)</div>
+        <div class="derived-val">${fmtLength(d.totalLength)}</div>
+      </div>
+      <div class="derived-card">
+        <div class="derived-label">Voladizo trasero</div>
+        <div class="derived-val">${fmtLength(d.rearOverhang)}</div>
+      </div>
+      <div class="derived-card">
+        <div class="derived-label">Altura interior aprox.</div>
+        <div class="derived-val">${fmtLength(spec.roofHeight - spec.floorHeight - 0.12)}</div>
+      </div>
+      <div class="derived-card">
+        <div class="derived-label">Radio rueda</div>
+        <div class="derived-val">${fmtLength(d.wheelRadius)}</div>
+      </div>
+    `;
+  }
 }
 
 // ============================================================
-// Export GLB (Godot 4 ready) & JSON
+// Export New Caravan as .GLB (Godot 4) & .JSON
 // ============================================================
-const exportStatus = document.getElementById('export-status');
-
 document.getElementById('btn-export-glb').addEventListener('click', async () => {
-  if (!parametricRoot) return;
+  if (!parametricRoot) rebuildParametricMesh();
   exportStatus.textContent = 'Generando archivo .glb…';
 
-  // Ensure non-XRay materials when exporting
   const wasXray = chkXray.checked;
   if (wasXray) applyXRay(false);
 
@@ -1330,14 +1430,15 @@ document.getElementById('btn-export-glb').addEventListener('click', async () => 
       (result) => {
         if (wasXray) applyXRay(true);
         const blob = new Blob([result], { type: 'model/gltf-binary' });
-        const slug = params.name
+        const slug = (customParams.name || 'caravana_medida')
           .toLowerCase()
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '')
           .replace(/[^a-z0-9]+/g, '_')
           .replace(/^_|_$/g, '');
-        triggerDownload(blob, `${slug || 'caravana_medida'}.glb`);
-        exportStatus.textContent = `Descargado ${slug || 'caravana_medida'}.glb con todos los nodos Godot 4.`;
+        const fname = `${slug || 'caravana_medida'}.glb`;
+        triggerDownload(blob, fname);
+        exportStatus.textContent = `Guardado ${fname} con todos los nodos Godot 4.`;
       },
       (err) => {
         if (wasXray) applyXRay(true);
@@ -1354,21 +1455,22 @@ document.getElementById('btn-export-glb').addEventListener('click', async () => 
 });
 
 document.getElementById('btn-export-json').addEventListener('click', () => {
-  const d = getDerived(params);
+  const d = getDerived(customParams);
   const payload = {
-    name: params.name,
-    parameters_m: { ...params },
+    name: customParams.name,
+    base: CATALOG[customBaseKey].title,
+    parameters_m: { ...customParams },
     derived_m: {
-      totalLength: Number(d.totalLength.toFixed(3)),
-      rearOverhang: Number(d.rearOverhang.toFixed(3)),
-      wheelRadius: Number(d.wheelRadius.toFixed(3)),
+      totalLength: round3(d.totalLength),
+      rearOverhang: round3(d.rearOverhang),
+      wheelRadius: round3(d.wheelRadius),
     },
     godot_nodes_glTF: {
-      Hitch_Pivot: [0, params.hitchHeight, 0],
-      Axle_Center: [0, d.wheelRadius, d.axleZ],
-      Wheel_L: [-d.halfTrack, d.wheelRadius, d.axleZ],
-      Wheel_R: [+d.halfTrack, d.wheelRadius, d.axleZ],
-      CG_Marker: [0, params.cgHeight, d.cgZ],
+      Hitch_Pivot: [0, customParams.hitchHeight, 0],
+      Axle_Center: [0, round3(d.wheelRadius), round3(d.axleZ)],
+      Wheel_L: [round3(-d.halfTrack), round3(d.wheelRadius), round3(d.axleZ)],
+      Wheel_R: [round3(+d.halfTrack), round3(d.wheelRadius), round3(d.axleZ)],
+      CG_Marker: [0, customParams.cgHeight, round3(d.cgZ)],
     },
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -1389,7 +1491,8 @@ function triggerDownload(blob, filename) {
 // Camera Presets & Smooth Transition
 // ============================================================
 function getCameraView(viewKey) {
-  const d = getDerived(params);
+  const spec = getActiveSpec();
+  const d = getDerived(spec);
   const midZ = -d.totalLength / 2;
   const scale = Math.max(0.75, d.totalLength / 6.64);
 
@@ -1408,7 +1511,7 @@ function getCameraView(viewKey) {
     },
     front: {
       pos: new THREE.Vector3(0, 1.75, 4.8),
-      target: new THREE.Vector3(0, 1.2, -params.drawbarLength - 1.0),
+      target: new THREE.Vector3(0, 1.2, -spec.drawbarLength - 1.0),
     },
     rear: {
       pos: new THREE.Vector3(0, 1.85, -d.totalLength - 4.6),
@@ -1424,7 +1527,7 @@ function getCameraView(viewKey) {
 
 let camAnim = null;
 
-function animateCameraTo(pos, target, duration = 650) {
+function animateCameraTo(pos, target, duration = 600) {
   camAnim = {
     startPos: camera.position.clone(),
     endPos: pos.clone(),
@@ -1440,19 +1543,8 @@ controls.addEventListener('start', () => {
 });
 
 // ============================================================
-// UI Lists, Tabs, Presets & Toggles
+// Render Lists & Event Wiring
 // ============================================================
-const dimListEl = document.getElementById('dim-list');
-const nodesListEl = document.getElementById('nodes-list');
-const chkOfficial = document.getElementById('chk-official');
-const chkEstimated = document.getElementById('chk-estimated');
-const chkNodes = document.getElementById('chk-nodes');
-const chkJackknife = document.getElementById('chk-jackknife');
-const chkXray = document.getElementById('chk-xray');
-const chkGrid = document.getElementById('chk-grid');
-const chkUseGlb = document.getElementById('chk-use-glb');
-const unitSelect = document.getElementById('unit-select');
-
 function renderDimList() {
   dimListEl.innerHTML = '';
   dimensionRecords.forEach((d) => {
@@ -1501,9 +1593,7 @@ function renderNodesList() {
         chkNodes.checked = true;
         nodesGroup.visible = true;
       }
-      const offset = n.id === 'body'
-        ? new THREE.Vector3(6.0, 2.1, 2.6)
-        : new THREE.Vector3(2.4, 1.1, 1.8);
+      const offset = n.id === 'body' ? new THREE.Vector3(6.0, 2.1, 2.6) : new THREE.Vector3(2.4, 1.1, 1.8);
       animateCameraTo(n.threePos.clone().add(offset), n.threePos);
     });
     nodesListEl.appendChild(card);
@@ -1512,72 +1602,39 @@ function renderNodesList() {
 
 function highlightItem(id) {
   activeHighlightId = activeHighlightId === id ? null : id;
-  dimensionRecords.forEach((d) => {
-    d.labelEl.classList.toggle('highlight', activeHighlightId === d.id);
-  });
+  dimensionRecords.forEach((d) => d.labelEl.classList.toggle('highlight', activeHighlightId === d.id));
   nodeRecords.forEach((n) => {
     if (n.labelEl) n.labelEl.classList.toggle('highlight', activeHighlightId === `node-${n.id}`);
   });
-  document.querySelectorAll('.dim-row').forEach((el) => {
-    el.classList.toggle('active', el.dataset.id === activeHighlightId);
-  });
-  document.querySelectorAll('.node-card').forEach((el) => {
-    el.classList.toggle('active', el.dataset.id === activeHighlightId);
-  });
+  document.querySelectorAll('.dim-row').forEach((el) => el.classList.toggle('active', el.dataset.id === activeHighlightId));
+  document.querySelectorAll('.node-card').forEach((el) => el.classList.toggle('active', el.dataset.id === activeHighlightId));
 }
 
-// Presets
-const presetBtns = document.querySelectorAll('.preset-btn');
-function updatePresetButtons() {
-  presetBtns.forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.preset === activePresetKey);
-  });
-}
-
-presetBtns.forEach((btn) => {
+// Mode switcher buttons (sidebar tabs + HUD pills)
+document.querySelectorAll('.tab-btn, .mode-pill').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const key = btn.dataset.preset;
-    if (!PRESETS[key]) return;
-    activePresetKey = key;
-    params = { ...PRESETS[key] };
-    if (key !== 'hobby460' && useOriginalGlb) {
-      useOriginalGlb = false;
-      chkUseGlb.checked = false;
-    }
-    updatePresetButtons();
-    rebuildAll();
-    syncParamInputs();
-    const iso = getCameraView('iso');
-    animateCameraTo(iso.pos, iso.target);
+    const targetMode = btn.dataset.mode;
+    if (targetMode === currentMode) return;
+    setMode(targetMode);
   });
 });
 
-chkUseGlb.addEventListener('change', async () => {
-  useOriginalGlb = chkUseGlb.checked;
-  if (useOriginalGlb) {
-    activePresetKey = 'hobby460';
-    params = { ...PRESETS.hobby460 };
-    updatePresetButtons();
-    syncParamInputs();
-    await ensureOriginalGlbLoaded();
-  }
-  rebuildAll();
+// "Personalizar esta caravana →" button inside Hobby/Adria viewer
+document.getElementById('btn-customize-from-current').addEventListener('click', () => {
+  const baseKey = currentMode === 'adria' ? 'adria' : 'hobby';
+  setMode('custom', baseKey);
 });
 
-// Tabs
-const tabBtns = document.querySelectorAll('.tab-btn');
-tabBtns.forEach((btn) => {
+// Base model selector inside Personalizar tab
+document.querySelectorAll('.preset-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const tab = btn.dataset.tab;
-    tabBtns.forEach((b) => {
-      const isAct = b === btn;
-      b.classList.toggle('active', isAct);
-      b.setAttribute('aria-selected', String(isAct));
-    });
-    document.querySelectorAll('.tab-pane').forEach((p) => {
-      p.classList.toggle('active', p.id === `tab-${tab}`);
-    });
+    loadCustomBase(btn.dataset.base);
   });
+});
+
+customNameInput.addEventListener('input', () => {
+  customParams.name = customNameInput.value.trim() || 'Caravana a medida';
+  updateHeaderAndDerived(customParams);
 });
 
 // Layer Toggles
@@ -1591,7 +1648,7 @@ unitSelect.addEventListener('change', () => {
   unitMode = unitSelect.value;
   dimensionRecords.forEach((d) => { d.labelEl.textContent = d.formatFn(); });
   renderDimList();
-  updateHeaderAndDerived();
+  updateHeaderAndDerived(getActiveSpec());
 });
 
 // Camera buttons
@@ -1636,14 +1693,11 @@ window.addEventListener('resize', resizeViewport);
 // ============================================================
 // Init & Render Loop
 // ============================================================
-try {
-  buildParamUI();
-  rebuildAll();
+buildParamUI();
+setMode('hobby').catch((err) => {
+  console.error('Error iniciando visor:', err);
   loadingOverlay.classList.add('hidden');
-} catch (err) {
-  console.error('Error inicializando el visor 3D:', err);
-  loadingOverlay.innerHTML = `<p style="color:#f7ba74;max-width:340px;text-align:center;">Error inicializando el visor 3D: ${err.message}</p>`;
-}
+});
 
 function animate(now) {
   requestAnimationFrame(animate);

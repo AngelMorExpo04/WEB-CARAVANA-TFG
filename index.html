@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Visor 3D Paramétrico de Caravanas — Cotas y Exportación Godot 4</title>
+  <title>Visor 3D de Caravanas — Hobby 460, Adria 425 y Editor Paramétrico</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="style.css" />
   <script type="importmap">
@@ -16,6 +16,7 @@
   </script>
   <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" />
   <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js" />
   <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/renderers/CSS2DRenderer.js" />
 </head>
 <body>
@@ -24,18 +25,32 @@
     <div id="viewport">
       <div id="loading-overlay">
         <div class="spinner"></div>
-        <p>Cargando visor 3D…</p>
+        <p id="loading-text">Cargando modelo 3D…</p>
       </div>
 
-      <!-- Top-left title & quick camera views -->
+      <!-- Top-left title, mode switcher & quick camera views -->
       <header class="hud-top-left">
         <div class="brand">
           <span class="brand-badge">3D</span>
           <div>
             <h1 id="model-title">Hobby 460 UFe</h1>
-            <p class="subtitle" id="model-subtitle">Modelo paramétrico · 6.640 × 2.300 × 2.631 mm</p>
+            <p class="subtitle" id="model-subtitle">Modelo .glb original · 6.640 × 2.300 × 2.631 mm</p>
           </div>
         </div>
+
+        <!-- Quick mode switcher directly in HUD -->
+        <div class="mode-bar" role="tablist" aria-label="Apartados del visor">
+          <button class="mode-pill active" data-mode="hobby" role="tab" aria-selected="true">
+            Hobby 460 UFe
+          </button>
+          <button class="mode-pill" data-mode="adria" role="tab" aria-selected="false">
+            Adria Óptima 425
+          </button>
+          <button class="mode-pill accent" data-mode="custom" role="tab" aria-selected="false">
+            ✦ Personalizar y Exportar
+          </button>
+        </div>
+
         <div class="camera-bar" role="group" aria-label="Vistas de cámara">
           <button class="cam-btn active" data-view="iso" title="Vista perspectiva 3D">3D</button>
           <button class="cam-btn" data-view="side" title="Vista lateral (alzado)">Lateral</button>
@@ -67,131 +82,85 @@
         </div>
       </footer>
 
-      <!-- Toggle panel button (mobile / desktop collapse) -->
-      <button id="toggle-panel-btn" class="panel-toggle" title="Mostrar u ocultar panel técnico">
-        Parámetros y cotas
+      <!-- Toggle panel button -->
+      <button id="toggle-panel-btn" class="panel-toggle" title="Mostrar u ocultar panel">
+        Panel técnico
       </button>
     </div>
 
     <!-- Right Technical Sidebar -->
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-header">
-        <h2>Editor Paramétrico</h2>
+        <h2 id="sidebar-heading">Ficha Técnica · Hobby 460</h2>
         <button id="close-panel-btn" class="icon-btn" title="Ocultar panel" aria-label="Ocultar panel">✕</button>
       </div>
 
-      <!-- Sidebar Tabs -->
-      <div class="sidebar-tabs" role="tablist">
-        <button class="tab-btn active" data-tab="params" role="tab" aria-selected="true">Parámetros</button>
-        <button class="tab-btn" data-tab="dims" role="tab" aria-selected="false">Cotas y Nodos</button>
+      <!-- 3 Main Section Tabs -->
+      <div class="sidebar-tabs three-col" role="tablist">
+        <button class="tab-btn active" data-mode="hobby" role="tab" aria-selected="true">Hobby 460</button>
+        <button class="tab-btn" data-mode="adria" role="tab" aria-selected="false">Adria 425</button>
+        <button class="tab-btn" data-mode="custom" role="tab" aria-selected="false">Personalizar</button>
       </div>
 
       <div class="sidebar-scroll">
-        <!-- TAB 1: PARAMETRIC EDITOR -->
-        <div id="tab-params" class="tab-pane active">
-          <!-- Presets & Source -->
-          <section class="panel-section">
-            <h3>Modelo base / Preset</h3>
-            <div class="preset-bar">
-              <button class="preset-btn active" data-preset="hobby460">Hobby 460 UFe</button>
-              <button class="preset-btn" data-preset="adria425">Adria Óptima 425</button>
-            </div>
-            <label class="mode-switch">
-              <input type="checkbox" id="chk-use-glb" />
-              <span>Mostrar malla <code>.glb</code> original (solo Hobby 460)</span>
+        <!-- SHARED LAYER CONTROLS (always handy) -->
+        <section class="panel-section">
+          <h3>Capas visibles</h3>
+          <div class="toggle-grid">
+            <label class="toggle-chip">
+              <input type="checkbox" id="chk-official" checked />
+              <span>Cotas principales</span>
             </label>
-          </section>
+            <label class="toggle-chip amber">
+              <input type="checkbox" id="chk-estimated" checked />
+              <span>Cotas eje / CG</span>
+            </label>
+            <label class="toggle-chip cyan">
+              <input type="checkbox" id="chk-nodes" checked />
+              <span>Nodos (Empties)</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="chk-jackknife" checked />
+              <span>Arco tijera</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="chk-xray" />
+              <span>Rayos X (ver CG/eje)</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="chk-grid" checked />
+              <span>Cuadrícula métrica</span>
+            </label>
+          </div>
 
-          <!-- Live Parameters Form -->
-          <section class="panel-section">
-            <h3>Caja principal (Caravan_Body)</h3>
-            <div class="param-group" id="params-body"></div>
-          </section>
+          <div class="slider-row">
+            <label for="unit-select">Unidades en cotas</label>
+            <select id="unit-select">
+              <option value="mm" selected>Milímetros (mm)</option>
+              <option value="m">Metros (m)</option>
+            </select>
+          </div>
+        </section>
 
+        <!-- VIEW PANE: ORIGINAL MODELS (HOBBY 460 / ADRIA 425) -->
+        <div id="pane-viewer" class="mode-pane active">
           <section class="panel-section">
-            <h3>Lanza y enganche (Hitch_Pivot)</h3>
-            <div class="param-group" id="params-hitch"></div>
-          </section>
-
-          <section class="panel-section">
-            <h3>Eje y ruedas (Axle / Wheels)</h3>
-            <div class="param-group" id="params-axle"></div>
-          </section>
-
-          <section class="panel-section">
-            <h3>Centro de gravedad (CG_Marker)</h3>
-            <div class="param-group" id="params-cg"></div>
-          </section>
-
-          <!-- Derived readout -->
-          <section class="panel-section">
-            <h3>Valores calculados</h3>
-            <div class="derived-grid" id="derived-readout"></div>
-          </section>
-
-          <!-- Export buttons -->
-          <section class="panel-section">
-            <h3>Exportar modelo a medida</h3>
-            <div class="export-bar">
-              <button id="btn-export-glb" class="primary-btn" title="Descargar modelo 3D glTF binario con todos los nodos para Godot 4">
-                ⬇ Exportar .glb (Godot 4)
+            <div class="model-banner" id="original-banner">
+              <div>
+                <strong id="banner-title">Hobby 460 UFe (Original)</strong>
+                <p id="banner-desc">Modelo 3D original cargado desde <code>hobby_460_ufe.glb</code> con sus datos de referencia.</p>
+              </div>
+              <button id="btn-customize-from-current" class="primary-btn compact">
+                Personalizar esta caravana →
               </button>
-              <button id="btn-export-json" class="secondary-btn" title="Descargar parámetros en formato JSON">
-                JSON
-              </button>
-            </div>
-            <p class="note" id="export-status"></p>
-          </section>
-        </div>
-
-        <!-- TAB 2: DIMENSIONS & NODES -->
-        <div id="tab-dims" class="tab-pane">
-          <!-- Visibility toggles -->
-          <section class="panel-section">
-            <h3>Capas visibles</h3>
-            <div class="toggle-grid">
-              <label class="toggle-chip">
-                <input type="checkbox" id="chk-official" checked />
-                <span>Cotas principales</span>
-              </label>
-              <label class="toggle-chip amber">
-                <input type="checkbox" id="chk-estimated" checked />
-                <span>Cotas eje / CG</span>
-              </label>
-              <label class="toggle-chip cyan">
-                <input type="checkbox" id="chk-nodes" checked />
-                <span>Nodos (Empties)</span>
-              </label>
-              <label class="toggle-chip">
-                <input type="checkbox" id="chk-jackknife" checked />
-                <span>Arco tijera</span>
-              </label>
-              <label class="toggle-chip">
-                <input type="checkbox" id="chk-xray" />
-                <span>Rayos X (ver CG/eje)</span>
-              </label>
-              <label class="toggle-chip">
-                <input type="checkbox" id="chk-grid" checked />
-                <span>Cuadrícula métrica</span>
-              </label>
-            </div>
-
-            <div class="slider-row">
-              <label for="unit-select">Unidades en cotas</label>
-              <select id="unit-select">
-                <option value="mm" selected>Milímetros (mm)</option>
-                <option value="m">Metros (m)</option>
-              </select>
             </div>
           </section>
 
-          <!-- Key dimensions summary -->
           <section class="panel-section">
             <h3>Resumen de medidas</h3>
             <div class="dim-list" id="dim-list"></div>
           </section>
 
-          <!-- Blender / Godot Nodes table -->
           <section class="panel-section">
             <h3>Nodos Blender → Godot 4</h3>
             <p class="note">
@@ -199,6 +168,54 @@
               Al exportar a <code>.glb (+Y Up)</code>, el eje <code>-Y</code> de Blender pasa a <code>-Z</code> en Godot/WebGL.
             </p>
             <div class="nodes-list" id="nodes-list"></div>
+          </section>
+        </div>
+
+        <!-- EDIT PANE: PERSONALIZAR Y EXPORTAR -->
+        <div id="pane-custom" class="mode-pane">
+          <section class="panel-section">
+            <h3>1. Elige la caravana base</h3>
+            <div class="preset-bar">
+              <button class="preset-btn active" data-base="hobby">Hobby 460 UFe</button>
+              <button class="preset-btn" data-base="adria">Adria Óptima 425</button>
+            </div>
+            <div class="name-input-row">
+              <label for="custom-name-input">Nombre del nuevo modelo</label>
+              <input type="text" id="custom-name-input" value="Hobby 460 UFe (A medida)" placeholder="Ej: Mi Adria 425" />
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <h3>2. Modifica los parámetros</h3>
+            <div class="sub-heading">Caja principal (Caravan_Body)</div>
+            <div class="param-group" id="params-body"></div>
+
+            <div class="sub-heading">Lanza y enganche (Hitch_Pivot)</div>
+            <div class="param-group" id="params-hitch"></div>
+
+            <div class="sub-heading">Eje y ruedas (Axle / Wheels)</div>
+            <div class="param-group" id="params-axle"></div>
+
+            <div class="sub-heading">Centro de gravedad (CG_Marker)</div>
+            <div class="param-group" id="params-cg"></div>
+          </section>
+
+          <section class="panel-section">
+            <h3>Valores calculados</h3>
+            <div class="derived-grid" id="derived-readout"></div>
+          </section>
+
+          <section class="panel-section">
+            <h3>3. Guardar nueva caravana</h3>
+            <div class="export-bar">
+              <button id="btn-export-glb" class="primary-btn" title="Descargar modelo 3D glTF binario con todos los nodos para Godot 4">
+                ⬇ Guardar nueva (.glb)
+              </button>
+              <button id="btn-export-json" class="secondary-btn" title="Descargar parámetros en formato JSON">
+                JSON
+              </button>
+            </div>
+            <p class="note" id="export-status"></p>
           </section>
         </div>
       </div>

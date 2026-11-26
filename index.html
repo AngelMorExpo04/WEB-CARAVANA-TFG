@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hobby 460 UFe — Visor 3D y Cotas Técnicas</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <!-- 3D Viewport -->
+    <div id="viewport">
+      <div id="loading-overlay">
+        <div class="spinner"></div>
+        <p>Cargando modelo <code>hobby_460_ufe.glb</code>…</p>
+      </div>
+
+      <!-- Top-left title & quick camera views -->
+      <header class="hud-top-left">
+        <div class="brand">
+          <span class="brand-badge">3D</span>
+          <div>
+            <h1>Hobby 460 UFe</h1>
+            <p class="subtitle">Visor técnico · Cotas y nodos Blender → Godot 4</p>
+          </div>
+        </div>
+        <div class="camera-bar" role="group" aria-label="Vistas de cámara">
+          <button class="cam-btn active" data-view="iso" title="Vista perspectiva 3D">3D</button>
+          <button class="cam-btn" data-view="side" title="Vista lateral (alzado)">Lateral</button>
+          <button class="cam-btn" data-view="top" title="Vista en planta">Planta</button>
+          <button class="cam-btn" data-view="front" title="Vista frontal">Frontal</button>
+          <button class="cam-btn" data-view="rear" title="Vista trasera">Trasera</button>
+          <button class="cam-btn" data-view="axle" title="Detalle eje y centro de gravedad">Eje / CG</button>
+        </div>
+      </header>
+
+      <!-- Bottom-left legend & controls hint -->
+      <footer class="hud-bottom-left">
+        <div class="legend">
+          <span class="legend-item">
+            <span class="line-sample solid"></span>
+            Dato oficial (Hobby)
+          </span>
+          <span class="legend-item">
+            <span class="line-sample dashed"></span>
+            Estimado / referencia
+          </span>
+          <span class="legend-item">
+            <span class="dot-sample"></span>
+            Nodo Blender / Godot
+          </span>
+        </div>
+        <div class="controls-hint">
+          Arrastrar: rotar · Rueda: zoom · Clic derecho: desplazar
+        </div>
+      </footer>
+
+      <!-- Toggle panel button (mobile / desktop collapse) -->
+      <button id="toggle-panel-btn" class="panel-toggle" title="Mostrar u ocultar panel técnico">
+        Ficha técnica
+      </button>
+    </div>
+
+    <!-- Right Technical Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <h2>Controles y Cotas</h2>
+        <button id="close-panel-btn" class="icon-btn" title="Ocultar panel" aria-label="Ocultar panel">✕</button>
+      </div>
+
+      <div class="sidebar-scroll">
+        <!-- Visibility toggles -->
+        <section class="panel-section">
+          <h3>Capas visibles</h3>
+          <div class="toggle-grid">
+            <label class="toggle-chip">
+              <input type="checkbox" id="chk-official" checked />
+              <span>Cotas oficiales</span>
+            </label>
+            <label class="toggle-chip amber">
+              <input type="checkbox" id="chk-estimated" checked />
+              <span>Cotas estimadas</span>
+            </label>
+            <label class="toggle-chip cyan">
+              <input type="checkbox" id="chk-nodes" checked />
+              <span>Nodos (Empties)</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="chk-jackknife" checked />
+              <span>Arco tijera (75°–80°)</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="chk-xray" />
+              <span>Rayos X (ver CG/eje)</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="chk-grid" checked />
+              <span>Cuadrícula métrica</span>
+            </label>
+          </div>
+
+          <div class="slider-row">
+            <label for="unit-select">Unidades en cotas</label>
+            <select id="unit-select">
+              <option value="mm" selected>Milímetros (mm)</option>
+              <option value="m">Metros (m)</option>
+            </select>
+          </div>
+        </section>
+
+        <!-- Key dimensions summary -->
+        <section class="panel-section">
+          <h3>Resumen de medidas</h3>
+          <div class="dim-list" id="dim-list">
+            <!-- Populated by app.js -->
+          </div>
+        </section>
+
+        <!-- Blender / Godot Nodes table -->
+        <section class="panel-section">
+          <h3>Nodos Blender → Godot 4</h3>
+          <p class="note">
+            Origen <code>(0, 0, 0)</code> en el suelo bajo la punta de la lanza (rótula).
+            Al exportar a <code>.glb (+Y Up)</code>, el eje <code>-Y</code> de Blender pasa a <code>-Z</code> en Godot/WebGL.
+          </p>
+          <div class="nodes-list" id="nodes-list">
+            <!-- Populated by app.js -->
+          </div>
+        </section>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

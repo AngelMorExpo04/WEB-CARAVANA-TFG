@@ -617,7 +617,7 @@ ground.receiveShadow = true;
 scene.add(ground);
 
 const gridGroup = new THREE.Group();
-const gridMain = new THREE.GridHelper(32, 32, 0x3b4252, 0x232833);
+let gridMain = new THREE.GridHelper(32, 32, 0x3b4252, 0x232833);
 gridMain.position.set(0, 0.001, -2.0);
 gridGroup.add(gridMain);
 scene.add(gridGroup);
@@ -1570,11 +1570,62 @@ async function loadCatalogGlb(kind, key) {
 }
 
 // ============================================================
-// 3D Dimensions, Arcs & Nodes Helpers
+// 3D Dimensions, Arcs & Nodes Helpers (Theme-aware)
 // ============================================================
-const COLOR_OFFICIAL = 0xe8edf5;
-const COLOR_ESTIMATED = 0xe59a4a;
-const COLOR_NODE = 0x4fc3f7;
+const THEME_STORAGE_KEY = 'web_caravana_theme_v1';
+let isLightTheme = false;
+
+let COLOR_OFFICIAL = 0xe8edf5;
+let COLOR_ESTIMATED = 0xe59a4a;
+let COLOR_NODE = 0x4fc3f7;
+
+const themeToggleBtn = document.getElementById('btn-theme-toggle');
+
+function applyTheme(light, rebuildScene = true) {
+  isLightTheme = !!light;
+  document.body.classList.toggle('light-theme', isLightTheme);
+
+  if (themeToggleBtn) {
+    themeToggleBtn.textContent = isLightTheme ? '☾ Modo oscuro' : '☀ Modo claro';
+  }
+
+  COLOR_OFFICIAL = isLightTheme ? 0x1e293b : 0xe8edf5;
+  COLOR_ESTIMATED = isLightTheme ? 0x2563eb : 0xe59a4a;
+  COLOR_NODE = isLightTheme ? 0x0284c7 : 0x4fc3f7;
+
+  scene.fog.color.setHex(isLightTheme ? 0xeaf0f8 : 0x111317);
+  ground.material.opacity = isLightTheme ? 0.20 : 0.42;
+
+  // Rebuild metric grid with matching light/dark colors
+  if (gridMain) {
+    gridGroup.remove(gridMain);
+    disposeObject3D(gridMain);
+  }
+  gridMain = new THREE.GridHelper(
+    32,
+    32,
+    isLightTheme ? 0x94a3b8 : 0x3b4252,
+    isLightTheme ? 0xcbd5e1 : 0x232833
+  );
+  gridMain.position.set(0, 0.001, -2.0);
+  gridGroup.add(gridMain);
+
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, isLightTheme ? 'light' : 'dark');
+  } catch {
+    // ignore storage errors
+  }
+
+  if (rebuildScene) {
+    refreshSceneAndUI(false);
+  }
+}
+
+if (themeToggleBtn) {
+  themeToggleBtn.addEventListener('click', () => {
+    applyTheme(!isLightTheme, true);
+  });
+}
 
 function fmtLength(meters, approx = false) {
   const prefix = approx ? '≈ ' : '';
@@ -3359,6 +3410,14 @@ window.addEventListener('resize', resizeViewport);
 // ============================================================
 // Init & Render Loop
 // ============================================================
+try {
+  if (localStorage.getItem(THEME_STORAGE_KEY) === 'light') {
+    applyTheme(true, false);
+  }
+} catch {
+  // ignore storage errors
+}
+
 setMode('caravans').catch((err) => {
   console.error('Error iniciando visor:', err);
   loadingOverlay.classList.add('hidden');

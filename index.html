@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Visor 3D — Caravanas, Coches Tractores y Conjunto Enganchado</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
   <script type="importmap">
     {
       "imports": {
@@ -30,12 +30,17 @@
 
       <!-- Top-left title, mode switcher & quick camera views -->
       <header class="hud-top-left">
-        <div class="brand">
-          <span class="brand-badge">3D</span>
-          <div>
-            <h1 id="model-title">Hobby 460 UFe</h1>
-            <p class="subtitle" id="model-subtitle">Modelo .glb original · 6.640 × 2.300 × 2.631 mm</p>
+        <div class="brand-row">
+          <div class="brand">
+            <span class="brand-badge">3D</span>
+            <div>
+              <h1 id="model-title">Hobby 460 UFe</h1>
+              <p class="subtitle" id="model-subtitle">Modelo .glb original · 6.640 × 2.300 × 2.631 mm</p>
+            </div>
           </div>
+          <button id="btn-theme-toggle" class="theme-toggle-btn" title="Cambiar entre modo oscuro y modo claro (blanco y azul)">
+            ☀ Modo claro
+          </button>
         </div>
 
         <!-- Quick mode switcher directly in HUD -->
@@ -295,6 +300,6 @@
     </aside>
   </div>
 
-  <script type="module" src="app.js?v=8"></script>
+  <script type="module" src="app.js?v=9"></script>
 </body>
 </html>

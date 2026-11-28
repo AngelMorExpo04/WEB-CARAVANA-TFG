@@ -1124,10 +1124,34 @@ function buildParametricCar(p, styleKey = 'tucson') {
     return geo;
   }
 
-  // 1. Sculpted Lower Body Shell (bumper-to-bumper up to beltline, slight upper shoulder taper)
+  // 1. Sculpted Lower Body Shell with REAL semicircular wheel-arch cutouts!
+  const archR = d.wheelRadius + 0.055;
+  const archCy = d.wheelRadius + 0.015;
+  const bottomY = clearance + 0.04;
+
+  function buildArchPoints(axleZ) {
+    const pts = [];
+    const segs = 14;
+    // Note: profile points are [z, y], and lowerProfile goes from front (+Z) to rear (-Z)
+    // So arch starts at front edge (axleZ + archR) and sweeps over top to rear edge (axleZ - archR)
+    for (let i = 0; i <= segs; i++) {
+      const a = (Math.PI * i) / segs; // 0 -> PI
+      const z = axleZ + Math.cos(a) * archR;
+      const y = archCy + Math.sin(a) * archR;
+      if (y >= bottomY) pts.push([z, y]);
+    }
+    return pts;
+  }
+
   const lowerProfile = [
-    [zFront - 0.10, clearance + 0.04],
-    [zRear + 0.12, clearance + 0.04],
+    [zFront - 0.10, bottomY],
+    [d.frontAxleZ + archR, bottomY],
+    ...buildArchPoints(d.frontAxleZ),
+    [d.frontAxleZ - archR, bottomY],
+    [d.rearAxleZ + archR, bottomY],
+    ...buildArchPoints(d.rearAxleZ),
+    [d.rearAxleZ - archR, bottomY],
+    [zRear + 0.12, bottomY],
     [zRear + 0.02, clearance + 0.14],
     [zRear, clearance + 0.34],
     [zTailBelt, beltY + 0.02],
@@ -1139,6 +1163,13 @@ function buildParametricCar(p, styleKey = 'tucson') {
   const lowerGeo = buildExtrudedProfile(lowerProfile, bodyW, bevel, [clearance + 0.25, beltY], 0.94);
   const lowerMesh = addBodyMesh(new THREE.Mesh(lowerGeo, mats.body));
   lowerMesh.name = 'Car_Lower_Body';
+
+  // Inner dark underbody / wheel-well floor (narrower than inner tire edge so wheels never clip)
+  const innerFloorW = Math.max(0.6, (d.halfTrack - p.wheelWidth / 2 - 0.04) * 2);
+  const innerChassis = addBodyMesh(
+    new THREE.Mesh(new THREE.BoxGeometry(innerFloorW, beltY - bottomY - 0.04, d.totalLength - 0.28), mats.cladding)
+  );
+  innerChassis.position.set(0, bottomY + (beltY - bottomY - 0.04) / 2, 0);
 
   // 2. Sculpted Tapered Greenhouse / Cabin (tumblehome from beltY to roofY)
   const cabinProfile = [
@@ -1156,47 +1187,62 @@ function buildParametricCar(p, styleKey = 'tucson') {
   spoiler.position.set(0, roofY - 0.03, zRoofRear - 0.05);
   spoiler.rotation.x = 0.12;
 
-  // 3. Tinted Glazing (Windshield, Rear Glass, Side Windows + Dark B/C Pillars)
+  // 3. Tinted Glazing matching EXACT cabin slopes (zero overhang!)
   const cabinH = roofY - beltY;
   const wsDz = zHoodEnd - zRoofFront;
   const wsDy = cabinH - 0.05;
   const wsLen = Math.hypot(wsDz, wsDy);
   const wsAngle = Math.atan2(wsDz, wsDy);
-  const windshield = addBodyMesh(new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.78, wsLen * 0.92, 0.025), mats.glass));
-  windshield.position.set(0, beltY + wsDy * 0.50, (zHoodEnd + zRoofFront) / 2 + 0.015);
+  const windshield = addBodyMesh(new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.76, wsLen * 0.86, 0.022), mats.glass));
+  windshield.position.set(0, beltY + wsDy * 0.50, (zHoodEnd + zRoofFront) / 2 + 0.02);
   windshield.rotation.x = -wsAngle;
 
   const rwDz = zRoofRear - zTailBelt;
   const rwDy = cabinH - 0.07;
   const rwLen = Math.hypot(rwDz, rwDy);
   const rwAngle = Math.atan2(rwDz, rwDy);
-  const rearGlass = addBodyMesh(new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.74, rwLen * 0.86, 0.025), mats.glass));
-  rearGlass.position.set(0, beltY + rwDy * 0.52, (zRoofRear + zTailBelt) / 2 - 0.015);
+  const rearGlass = addBodyMesh(new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.72, rwLen * 0.80, 0.022), mats.glass));
+  rearGlass.position.set(0, beltY + rwDy * 0.52, (zRoofRear + zTailBelt) / 2 - 0.02);
   rearGlass.rotation.x = +rwAngle;
 
-  // Side windows (continuous tinted band following tumblehome, overlaid with B & C pillars)
-  const sideWinLen = Math.max(1.2, (zRoofFront - zRoofRear) + 0.34);
-  const sideWinMidZ = (zRoofFront + zRoofRear) / 2 + 0.04;
-  const sideWinH = cabinH * 0.74;
-  const sideWinTilt = Math.atan2((bodyW * 0.93 * (1 - 0.84)) / 2, cabinH);
+  // Side windows: trapezoidal shape inset cleanly inside cabinProfile with identical tumblehome!
+  const winBotY = beltY + 0.045;
+  const winTopY = roofY - 0.065;
+  const lerpZ = (z0, y0, z1, y1, y) => z0 + ((z1 - z0) * (y - y0)) / Math.max(0.01, y1 - y0);
+  const winFrontBotZ = lerpZ(zHoodEnd + 0.04, beltY - 0.03, zRoofFront, roofY - 0.01, winBotY) - 0.10;
+  const winFrontTopZ = lerpZ(zHoodEnd + 0.04, beltY - 0.03, zRoofFront, roofY - 0.01, winTopY) - 0.11;
+  const winRearBotZ = lerpZ(zTailBelt - 0.02, beltY - 0.01, zRoofRear, roofY - 0.02, winBotY) + 0.12;
+  const winRearTopZ = lerpZ(zTailBelt - 0.02, beltY - 0.01, zRoofRear, roofY - 0.02, winTopY) + 0.13;
+
+  const sideWinProfile = [
+    [winFrontBotZ, winBotY],
+    [winRearBotZ, winBotY],
+    [winRearTopZ, winTopY],
+    [winFrontTopZ, winTopY],
+  ];
+  const sideWinGeo = buildExtrudedProfile(sideWinProfile, bodyW * 0.93 + 0.018, 0, [beltY, roofY], 0.84);
+  addBodyMesh(new THREE.Mesh(sideWinGeo, mats.glass));
+
+  // Glossy B-pillar & C-pillar dividers cleanly inside the side window trapezoid
+  const zB = (winFrontTopZ + winRearTopZ) * 0.5 + 0.14;
+  const zC = winRearTopZ + 0.42;
+  [zB, zC].forEach((pz) => {
+    const pilProfile = [
+      [pz + 0.045, winBotY - 0.005],
+      [pz - 0.045, winBotY - 0.005],
+      [pz - 0.045, winTopY + 0.005],
+      [pz + 0.045, winTopY + 0.005],
+    ];
+    const pilGeo = buildExtrudedProfile(pilProfile, bodyW * 0.93 + 0.024, 0, [beltY, roofY], 0.84);
+    addBodyMesh(new THREE.Mesh(pilGeo, mats.pillarGloss));
+  });
+
+  // Chrome window beltline molding along the exact side window bottom length
+  const beltTrimLen = Math.max(1.0, winFrontBotZ - winRearBotZ);
+  const beltTrimMidZ = (winFrontBotZ + winRearBotZ) / 2;
   [-1, 1].forEach((side) => {
-    const winX = side * (bodyW * 0.434);
-    const sWin = addBodyMesh(new THREE.Mesh(new THREE.BoxGeometry(0.022, sideWinH, sideWinLen), mats.glass));
-    sWin.position.set(winX, beltY + cabinH * 0.46, sideWinMidZ);
-    sWin.rotation.z = side * sideWinTilt;
-
-    // Glossy B-pillar & C-pillar dividers
-    const zB = (zRoofFront + zRoofRear) * 0.5 + 0.18;
-    const zC = zRoofRear + 0.42;
-    [zB, zC].forEach((pz) => {
-      const pil = addBodyMesh(new THREE.Mesh(new THREE.BoxGeometry(0.028, sideWinH * 1.03, 0.095), mats.pillarGloss));
-      pil.position.set(winX + side * 0.004, beltY + cabinH * 0.46, pz);
-      pil.rotation.z = side * sideWinTilt;
-    });
-
-    // Chrome window beltline molding
-    const beltTrim = addBodyMesh(new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.026, sideWinLen + 0.08), mats.chrome));
-    beltTrim.position.set(side * (halfW * 0.945), beltY + 0.02, sideWinMidZ);
+    const beltTrim = addBodyMesh(new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.024, beltTrimLen), mats.chrome));
+    beltTrim.position.set(side * (bodyW * 0.464), beltY + 0.028, beltTrimMidZ);
   });
 
   // Panoramic roof glass + Roof rails + Shark-fin antenna
@@ -1216,11 +1262,11 @@ function buildParametricCar(p, styleKey = 'tucson') {
   sharkFin.position.set(0, roofY + 0.04, zRoofRear + 0.24);
   sharkFin.rotation.x = -0.35;
 
-  // 4. Lower Cladding, Rocker Panels, Wheel Arch Flares & Recessed Wheel Wells
-  const rockerLen = Math.max(0.8, p.wheelbase - p.wheelDiameter * 1.12);
+  // 4. Lower Cladding, Rocker Panels & Wheel Arch Flares
+  const rockerLen = Math.max(0.8, p.wheelbase - archR * 2.02);
   const rockerMidZ = (d.frontAxleZ + d.rearAxleZ) / 2;
   [-1, 1].forEach((side) => {
-    const rocker = addBodyMesh(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, rockerLen), mats.cladding));
+    const rocker = addBodyMesh(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.13, rockerLen), mats.cladding));
     rocker.position.set(side * (halfW - 0.005), clearance + 0.08, rockerMidZ);
 
     // Subtle side chrome/silver lower accent strip
@@ -1228,20 +1274,13 @@ function buildParametricCar(p, styleKey = 'tucson') {
     sideAccent.position.set(side * (halfW + 0.02), clearance + 0.10, rockerMidZ);
   });
 
-  // 4 Wheel Arch Flares + dark inner wheel-well backing
-  const archR = d.wheelRadius + 0.06;
+  // 4 Sculpted Wheel Arch Flares sitting cleanly on the wheel-arch cutouts
   [d.frontAxleZ, d.rearAxleZ].forEach((az) => {
     [-1, 1].forEach((side) => {
-      const archGeo = new THREE.TorusGeometry(archR, 0.048, 8, 22, Math.PI);
+      const archGeo = new THREE.TorusGeometry(archR + 0.005, 0.042, 8, 24, Math.PI);
       archGeo.rotateY(Math.PI / 2);
       const flare = addBodyMesh(new THREE.Mesh(archGeo, mats.cladding));
-      flare.position.set(side * (halfW - 0.005), d.wheelRadius + 0.02, az);
-
-      // Dark wheel well liner behind wheel
-      const liner = addBodyMesh(new THREE.Mesh(new THREE.CylinderGeometry(archR - 0.01, archR - 0.01, 0.26, 20, 1, false, 0, Math.PI), mats.cladding));
-      liner.rotation.z = Math.PI / 2;
-      liner.rotation.x = Math.PI / 2;
-      liner.position.set(side * (halfW - 0.15), d.wheelRadius + 0.02, az);
+      flare.position.set(side * (halfW - 0.01), archCy, az);
     });
   });
 
@@ -1383,31 +1422,34 @@ function buildParametricCar(p, styleKey = 'tucson') {
     tire.receiveShadow = true;
     wGroup.add(tire);
 
-    // Sidewall rounded shoulder rings
+    // Layered outer wheel face cleanly proud of the tire sidewall (zero occlusion!)
     const rimR = d.wheelRadius * 0.64;
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(rimR, rimR, p.wheelWidth + 0.006, 24), mats.cladding);
-    barrel.rotation.z = Math.PI / 2;
-    wGroup.add(barrel);
+    const faceX = outSign * (p.wheelWidth * 0.5);
 
-    // Outer alloy rim lip
-    const lipGeo = new THREE.TorusGeometry(rimR * 0.96, 0.016, 8, 24);
-    lipGeo.rotateY(Math.PI / 2);
-    const lip = new THREE.Mesh(lipGeo, mats.rim);
-    lip.position.x = outSign * (p.wheelWidth * 0.49);
-    wGroup.add(lip);
+    const innerFace = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.96, rimR * 0.96, 0.006, 24), mats.cladding);
+    innerFace.rotation.z = Math.PI / 2;
+    innerFace.position.x = faceX + outSign * 0.002;
+    wGroup.add(innerFace);
 
-    // Brake disc visible behind spokes
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.78, rimR * 0.78, 0.024, 20), mats.brake);
+    // Metallic brake disc visible behind spokes
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.72, rimR * 0.72, 0.006, 20), mats.brake);
     disc.rotation.z = Math.PI / 2;
-    disc.position.x = outSign * (p.wheelWidth * 0.20);
+    disc.position.x = faceX + outSign * 0.006;
     wGroup.add(disc);
 
-    // 5 alloy spokes
+    // Outer alloy rim lip
+    const lipGeo = new THREE.TorusGeometry(rimR * 0.95, 0.016, 8, 24);
+    lipGeo.rotateY(Math.PI / 2);
+    const lip = new THREE.Mesh(lipGeo, mats.rim);
+    lip.position.x = faceX + outSign * 0.008;
+    wGroup.add(lip);
+
+    // 5 alloy spokes clearly visible over the brake disc
     for (let s = 0; s < 5; s++) {
       const ang = (s * Math.PI * 2) / 5;
-      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.022, rimR * 0.92, 0.036), mats.rim);
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.014, rimR * 0.92, 0.040), mats.rim);
       spoke.position.set(
-        outSign * (p.wheelWidth * 0.46),
+        faceX + outSign * 0.013,
         Math.cos(ang) * rimR * 0.46,
         Math.sin(ang) * rimR * 0.46
       );
@@ -1415,8 +1457,9 @@ function buildParametricCar(p, styleKey = 'tucson') {
       wGroup.add(spoke);
     }
 
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.24, rimR * 0.24, p.wheelWidth + 0.018, 16), mats.pillarGloss);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.24, rimR * 0.24, 0.018, 16), mats.pillarGloss);
     hub.rotation.z = Math.PI / 2;
+    hub.position.x = faceX + outSign * 0.016;
     wGroup.add(hub);
 
     return wGroup;

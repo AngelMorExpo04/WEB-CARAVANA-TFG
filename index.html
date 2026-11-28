@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Visor 3D de Caravanas — Hobby 460, Adria 425 y Editor Paramétrico</title>
+  <title>Visor 3D — Caravanas, Coches Tractores y Conjunto Enganchado</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=5" />
   <script type="importmap">
     {
       "imports": {
@@ -40,14 +40,17 @@
 
         <!-- Quick mode switcher directly in HUD -->
         <div class="mode-bar" role="tablist" aria-label="Apartados del visor">
-          <button class="mode-pill active" data-mode="hobby" role="tab" aria-selected="true">
-            Hobby 460 UFe
+          <button class="mode-pill active" data-mode="caravans" role="tab" aria-selected="true">
+            Caravanas
           </button>
-          <button class="mode-pill" data-mode="adria" role="tab" aria-selected="false">
-            Adria Óptima 425
+          <button class="mode-pill" data-mode="cars" role="tab" aria-selected="false">
+            Coches
+          </button>
+          <button class="mode-pill cyan" data-mode="coupled" role="tab" aria-selected="false">
+            Conjunto
           </button>
           <button class="mode-pill accent" data-mode="custom" role="tab" aria-selected="false">
-            ✦ Personalizar y Exportar
+            ✦ Personalizar
           </button>
         </div>
 
@@ -57,7 +60,7 @@
           <button class="cam-btn" data-view="top" title="Vista en planta">Planta</button>
           <button class="cam-btn" data-view="front" title="Vista frontal">Frontal</button>
           <button class="cam-btn" data-view="rear" title="Vista trasera">Trasera</button>
-          <button class="cam-btn" data-view="axle" title="Detalle eje y centro de gravedad">Eje / CG</button>
+          <button class="cam-btn" data-view="axle" title="Detalle eje / enganche / CG">Eje / Enganche</button>
         </div>
       </header>
 
@@ -66,11 +69,11 @@
         <div class="legend">
           <span class="legend-item">
             <span class="line-sample solid"></span>
-            Dato principal / caja
+            Dato principal / carrocería
           </span>
           <span class="legend-item">
             <span class="line-sample dashed"></span>
-            Eje / CG / referencia
+            Eje / CG / enganche
           </span>
           <span class="legend-item">
             <span class="dot-sample"></span>
@@ -91,19 +94,20 @@
     <!-- Right Technical Sidebar -->
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-header">
-        <h2 id="sidebar-heading">Ficha Técnica · Hobby 460</h2>
+        <h2 id="sidebar-heading">Ficha Técnica · Caravanas</h2>
         <button id="close-panel-btn" class="icon-btn" title="Ocultar panel" aria-label="Ocultar panel">✕</button>
       </div>
 
-      <!-- 3 Main Section Tabs -->
-      <div class="sidebar-tabs three-col" role="tablist">
-        <button class="tab-btn active" data-mode="hobby" role="tab" aria-selected="true">Hobby 460</button>
-        <button class="tab-btn" data-mode="adria" role="tab" aria-selected="false">Adria 425</button>
+      <!-- 4 Main Section Tabs -->
+      <div class="sidebar-tabs four-col" role="tablist">
+        <button class="tab-btn active" data-mode="caravans" role="tab" aria-selected="true">Caravanas</button>
+        <button class="tab-btn" data-mode="cars" role="tab" aria-selected="false">Coches</button>
+        <button class="tab-btn" data-mode="coupled" role="tab" aria-selected="false">Conjunto</button>
         <button class="tab-btn" data-mode="custom" role="tab" aria-selected="false">Personalizar</button>
       </div>
 
       <div class="sidebar-scroll">
-        <!-- SHARED LAYER CONTROLS (always handy) -->
+        <!-- SHARED LAYER CONTROLS -->
         <section class="panel-section">
           <h3>Capas visibles</h3>
           <div class="toggle-grid">
@@ -121,7 +125,7 @@
             </label>
             <label class="toggle-chip">
               <input type="checkbox" id="chk-jackknife" checked />
-              <span>Arco tijera</span>
+              <span id="lbl-arc-toggle">Arco tijera / giro</span>
             </label>
             <label class="toggle-chip">
               <input type="checkbox" id="chk-xray" />
@@ -142,18 +146,34 @@
           </div>
         </section>
 
-        <!-- VIEW PANE: ORIGINAL MODELS (HOBBY 460 / ADRIA 425) -->
+        <!-- VIEW PANE: CARAVANS OR CARS (ORIGINALS + SAVED) -->
         <div id="pane-viewer" class="mode-pane active">
+          <section class="panel-section">
+            <h3 id="viewer-selector-title">Selecciona caravana</h3>
+            <div class="model-selector-grid" id="viewer-model-list"></div>
+          </section>
+
           <section class="panel-section">
             <div class="model-banner" id="original-banner">
               <div>
                 <strong id="banner-title">Hobby 460 UFe (Original)</strong>
-                <p id="banner-desc">Modelo 3D original cargado desde <code>hobby_460_ufe.glb</code> con sus datos de referencia.</p>
+                <p id="banner-desc">Modelo 3D original cargado desde <code>hobby_460_ufe.glb</code>.</p>
               </div>
-              <button id="btn-customize-from-current" class="primary-btn compact">
-                Personalizar esta caravana →
-              </button>
+              <div class="banner-actions">
+                <button id="btn-customize-from-current" class="primary-btn compact">
+                  Personalizar →
+                </button>
+                <button id="btn-use-in-coupled" class="secondary-btn compact" title="Abrir este modelo en el modo Conjunto">
+                  Ver en Conjunto
+                </button>
+              </div>
             </div>
+          </section>
+
+          <!-- Extra dynamic/mechanical metrics for cars -->
+          <section class="panel-section" id="vehicle-specs-section" style="display: none;">
+            <h3>Métricas dinámicas y de remolque</h3>
+            <div class="derived-grid" id="vehicle-specs-grid"></div>
           </section>
 
           <section class="panel-section">
@@ -163,7 +183,7 @@
 
           <section class="panel-section">
             <h3>Nodos Blender → Godot 4</h3>
-            <p class="note">
+            <p class="note" id="nodes-note">
               Origen <code>(0, 0, 0)</code> en el suelo bajo la punta de la lanza (rótula).
               Al exportar a <code>.glb (+Y Up)</code>, el eje <code>-Y</code> de Blender pasa a <code>-Z</code> en Godot/WebGL.
             </p>
@@ -171,33 +191,76 @@
           </section>
         </div>
 
-        <!-- EDIT PANE: PERSONALIZAR Y EXPORTAR -->
+        <!-- COUPLED PANE: CAR + CARAVAN HITCHED TOGETHER -->
+        <div id="pane-coupled" class="mode-pane">
+          <section class="panel-section">
+            <h3>1. Elige coche tractor y caravana</h3>
+            <div class="select-stack">
+              <div class="field-block">
+                <label for="coupled-car-select">Coche tractor (originales y guardados)</label>
+                <select id="coupled-car-select" class="full-select"></select>
+              </div>
+              <div class="field-block">
+                <label for="coupled-caravan-select">Caravana (originales y guardadas)</label>
+                <select id="coupled-caravan-select" class="full-select"></select>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <h3>2. Articulación y dirección en vivo</h3>
+            <div class="param-group">
+              <div class="param-item">
+                <div class="param-top">
+                  <span class="param-label">Ángulo de tijera (articulación)</span>
+                  <span class="param-unit mono-accent" id="coupled-articulation-val">0°</span>
+                </div>
+                <input type="range" class="param-range" id="coupled-articulation-range" min="-78" max="78" step="1" value="0" />
+              </div>
+              <div class="param-item">
+                <div class="param-top">
+                  <span class="param-label">Giro ruedas delanteras</span>
+                  <span class="param-unit mono-accent" id="coupled-steer-val">0°</span>
+                </div>
+                <input type="range" class="param-range" id="coupled-steer-range" min="-36" max="36" step="1" value="0" />
+              </div>
+            </div>
+            <div class="coupled-btn-row">
+              <button id="btn-coupled-reset" class="secondary-btn compact">Alinear conjunto (0°)</button>
+              <button id="btn-export-coupled-json" class="secondary-btn compact">Exportar JSON conjunto</button>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <h3>Compatibilidad y resumen del conjunto</h3>
+            <div class="alerts-stack" id="coupled-alerts"></div>
+            <div class="derived-grid" id="coupled-summary-grid"></div>
+          </section>
+
+          <section class="panel-section">
+            <h3>Cotas del conjunto</h3>
+            <div class="dim-list" id="coupled-dim-list"></div>
+          </section>
+        </div>
+
+        <!-- EDIT PANE: PERSONALIZAR CARAVANA O COCHE Y GUARDAR -->
         <div id="pane-custom" class="mode-pane">
           <section class="panel-section">
-            <h3>1. Elige la caravana base</h3>
-            <div class="preset-bar">
-              <button class="preset-btn active" data-base="hobby">Hobby 460 UFe</button>
-              <button class="preset-btn" data-base="adria">Adria Óptima 425</button>
+            <h3>1. Tipo de vehículo y base</h3>
+            <div class="kind-switch" role="tablist">
+              <button class="kind-btn active" data-kind="caravan" role="tab">Caravana</button>
+              <button class="kind-btn" data-kind="car" role="tab">Coche tractor</button>
             </div>
+            <div class="preset-bar wrap" id="custom-base-list"></div>
             <div class="name-input-row">
               <label for="custom-name-input">Nombre del nuevo modelo</label>
-              <input type="text" id="custom-name-input" value="Hobby 460 UFe (A medida)" placeholder="Ej: Mi Adria 425" />
+              <input type="text" id="custom-name-input" value="Hobby 460 UFe (A medida)" placeholder="Ej: Mi Tucson Remolque" />
             </div>
           </section>
 
           <section class="panel-section">
             <h3>2. Modifica los parámetros</h3>
-            <div class="sub-heading">Caja principal (Caravan_Body)</div>
-            <div class="param-group" id="params-body"></div>
-
-            <div class="sub-heading">Lanza y enganche (Hitch_Pivot)</div>
-            <div class="param-group" id="params-hitch"></div>
-
-            <div class="sub-heading">Eje y ruedas (Axle / Wheels)</div>
-            <div class="param-group" id="params-axle"></div>
-
-            <div class="sub-heading">Centro de gravedad (CG_Marker)</div>
-            <div class="param-group" id="params-cg"></div>
+            <div id="custom-params-container"></div>
           </section>
 
           <section class="panel-section">
@@ -206,22 +269,32 @@
           </section>
 
           <section class="panel-section">
-            <h3>3. Guardar nueva caravana</h3>
-            <div class="export-bar">
-              <button id="btn-export-glb" class="primary-btn" title="Descargar modelo 3D glTF binario con todos los nodos para Godot 4">
-                ⬇ Guardar nueva (.glb)
+            <h3>3. Guardar y exportar</h3>
+            <div class="export-stack">
+              <button id="btn-save-library" class="primary-btn" title="Guardar en la biblioteca local para usarlo en el visor y en el modo Conjunto">
+                💾 Guardar en biblioteca
               </button>
-              <button id="btn-export-json" class="secondary-btn" title="Descargar parámetros en formato JSON">
-                JSON
-              </button>
+              <div class="export-bar">
+                <button id="btn-export-glb" class="secondary-btn flex-1" title="Descargar modelo 3D glTF binario con todos los nodos para Godot 4">
+                  ⬇ Exportar (.glb)
+                </button>
+                <button id="btn-export-json" class="secondary-btn" title="Descargar parámetros en formato JSON">
+                  JSON
+                </button>
+              </div>
             </div>
             <p class="note" id="export-status"></p>
+          </section>
+
+          <section class="panel-section">
+            <h3 id="saved-library-heading">Modelos guardados</h3>
+            <div class="saved-list" id="saved-library-list"></div>
           </section>
         </div>
       </div>
     </aside>
   </div>
 
-  <script type="module" src="app.js?v=4"></script>
+  <script type="module" src="app.js?v=5"></script>
 </body>
 </html>

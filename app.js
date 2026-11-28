@@ -1164,21 +1164,22 @@ function buildParametricCar(p, styleKey = 'tucson') {
   const lowerMesh = addBodyMesh(new THREE.Mesh(lowerGeo, mats.body));
   lowerMesh.name = 'Car_Lower_Body';
 
-  // Inner dark underbody / wheel-well floor (narrower than inner tire edge so wheels never clip)
+  // Inner dark underbody / wheel-well floor (narrower than inner tire edge & well below the sloped hood)
   const innerFloorW = Math.max(0.6, (d.halfTrack - p.wheelWidth / 2 - 0.04) * 2);
+  const innerFloorH = Math.max(0.24, hoodFrontY - bottomY - 0.16);
   const innerChassis = addBodyMesh(
-    new THREE.Mesh(new THREE.BoxGeometry(innerFloorW, beltY - bottomY - 0.04, d.totalLength - 0.28), mats.cladding)
+    new THREE.Mesh(new THREE.BoxGeometry(innerFloorW, innerFloorH, d.totalLength - 0.34), mats.cladding)
   );
-  innerChassis.position.set(0, bottomY + (beltY - bottomY - 0.04) / 2, 0);
+  innerChassis.position.set(0, bottomY + innerFloorH / 2, 0);
 
   // 2. Sculpted Tapered Greenhouse / Cabin (tumblehome from beltY to roofY)
-  const cabinProfile = [
-    [zHoodEnd + 0.04, beltY - 0.03],
-    [zTailBelt - 0.02, beltY - 0.01],
-    [zRoofRear, roofY - 0.02],
-    [zRoofFront, roofY - 0.01],
-  ];
-  const cabinGeo = buildExtrudedProfile(cabinProfile, bodyW * 0.93, 0.03, [beltY, roofY], 0.84);
+  const cabFrontBot = [zHoodEnd + 0.04, beltY - 0.03];
+  const cabRearBot = [zTailBelt - 0.02, beltY - 0.01];
+  const cabRearTop = [zRoofRear, roofY - 0.02];
+  const cabFrontTop = [zRoofFront, roofY - 0.01];
+  const cabinProfile = [cabFrontBot, cabRearBot, cabRearTop, cabFrontTop];
+  const cabBevel = 0.03;
+  const cabinGeo = buildExtrudedProfile(cabinProfile, bodyW * 0.93, cabBevel, [beltY, roofY], 0.84);
   const cabinMesh = addBodyMesh(new THREE.Mesh(cabinGeo, mats.body));
   cabinMesh.name = 'Car_Cabin';
 
@@ -1187,23 +1188,58 @@ function buildParametricCar(p, styleKey = 'tucson') {
   spoiler.position.set(0, roofY - 0.03, zRoofRear - 0.05);
   spoiler.rotation.x = 0.12;
 
-  // 3. Tinted Glazing matching EXACT cabin slopes (zero overhang!)
-  const cabinH = roofY - beltY;
-  const wsDz = zHoodEnd - zRoofFront;
-  const wsDy = cabinH - 0.05;
-  const wsLen = Math.hypot(wsDz, wsDy);
-  const wsAngle = Math.atan2(wsDz, wsDy);
-  const windshield = addBodyMesh(new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.76, wsLen * 0.86, 0.022), mats.glass));
-  windshield.position.set(0, beltY + wsDy * 0.50, (zHoodEnd + zRoofFront) / 2 + 0.02);
-  windshield.rotation.x = -wsAngle;
+  // 3. Tinted Glazing matching EXACT cabin slopes & outward normal offset (zero clipping!)
+  function buildSlopedGlass(botZY, topZY, widthBot, widthTop, normalSignZ) {
+    const [zB, yB] = botZY;
+    const [zT, yT] = topZY;
+    // Inset 10% from bottom and 10% from top along the exact slope
+    const t0 = 0.08;
+    const t1 = 0.90;
+    const p0z = zB + (zT - zB) * t0;
+    const p0y = yB + (yT - yB) * t0;
+    const p1z = zB + (zT - zB) * t1;
+    const p1y = yB + (yT - yB) * t1;
 
-  const rwDz = zRoofRear - zTailBelt;
-  const rwDy = cabinH - 0.07;
-  const rwLen = Math.hypot(rwDz, rwDy);
-  const rwAngle = Math.atan2(rwDz, rwDy);
-  const rearGlass = addBodyMesh(new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.72, rwLen * 0.80, 0.022), mats.glass));
-  rearGlass.position.set(0, beltY + rwDy * 0.52, (zRoofRear + zTailBelt) / 2 - 0.02);
-  rearGlass.rotation.x = +rwAngle;
+    const dz = p1z - p0z;
+    const dy = p1y - p0y;
+    const len = Math.hypot(dz, dy);
+
+    // Unit outward normal in (Z, Y) plane pointing in normalSignZ direction
+    let nz = dy / len;
+    let ny = -dz / len;
+    if (nz * normalSignZ < 0) {
+      nz = -nz;
+      ny = -ny;
+    }
+
+    // Offset slightly outside the cabin's beveled surface
+    const off = cabBevel * 0.78 + 0.014;
+    const midZ = (p0z + p1z) / 2 + nz * off;
+    const midY = (p0y + p1y) / 2 + ny * off;
+
+    // Build a tapered trapezoid plane in XY (widthBot at -len/2, widthTop at +len/2), extruded thin along Z
+    const gShape = new THREE.Shape();
+    gShape.moveTo(-widthBot / 2, -len / 2);
+    gShape.lineTo(widthBot / 2, -len / 2);
+    gShape.lineTo(widthTop / 2, len / 2);
+    gShape.lineTo(-widthTop / 2, len / 2);
+    gShape.closePath();
+
+    const gGeo = new THREE.ExtrudeGeometry(gShape, { depth: 0.014, bevelEnabled: false });
+    gGeo.translate(0, 0, -0.007);
+    gGeo.computeVertexNormals();
+
+    const mesh = new THREE.Mesh(gGeo, mats.glass);
+    mesh.position.set(0, midY, midZ);
+    // Align local +Y along (0, dy, dz) and local +Z along (0, ny, nz)
+    mesh.rotation.x = Math.atan2(dz, dy);
+    return addBodyMesh(mesh);
+  }
+
+  // Front windshield (outward normal points +Z)
+  buildSlopedGlass(cabFrontBot, cabFrontTop, bodyW * 0.80, bodyW * 0.68, +1);
+  // Rear tailgate window (outward normal points -Z)
+  buildSlopedGlass(cabRearBot, cabRearTop, bodyW * 0.78, bodyW * 0.66, -1);
 
   // Side windows: trapezoidal shape inset cleanly inside cabinProfile with identical tumblehome!
   const winBotY = beltY + 0.045;
@@ -2434,7 +2470,8 @@ function updateViewerUI(kind, entry, spec) {
     bannerDescEl.innerHTML = entry.fileName
       ? `${entry.desc} (<code>${entry.fileName}</code>)`
       : entry.desc;
-    document.getElementById('btn-customize-from-current').textContent = 'Personalizar coche →';
+    document.getElementById('btn-customize-from-current').textContent =
+      entry.id === 'xtrail' ? 'Personalizar Tucson →' : 'Personalizar coche →';
 
     vehicleSpecsSection.style.display = 'block';
     vehicleSpecsGrid.innerHTML = `
@@ -2666,7 +2703,7 @@ const CAR_PARAM_GROUPS = [
 let paramInputs = {};
 
 function renderCustomBaseButtons() {
-  const entries = getAllEntries(customKind);
+  const entries = getAllEntries(customKind).filter((entry) => !(customKind === 'car' && entry.id === 'xtrail'));
   customBaseListEl.innerHTML = '';
   entries.forEach((entry) => {
     const btn = document.createElement('button');
@@ -3191,7 +3228,7 @@ document.querySelectorAll('.tab-btn, .mode-pill').forEach((btn) => {
 
 document.getElementById('btn-customize-from-current').addEventListener('click', async () => {
   const kind = currentMode === 'cars' ? 'car' : 'caravan';
-  const id = kind === 'car' ? selectedCarId : selectedCaravanId;
+  const id = kind === 'car' ? (selectedCarId === 'xtrail' ? 'tucson' : selectedCarId) : selectedCaravanId;
   await loadCustomBase(kind, id);
   setMode('custom');
 });
@@ -3206,7 +3243,7 @@ document.querySelectorAll('.kind-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     const newKind = btn.dataset.kind;
     if (newKind === customKind) return;
-    const defaultId = newKind === 'car' ? selectedCarId : selectedCaravanId;
+    const defaultId = newKind === 'car' ? (selectedCarId === 'xtrail' ? 'tucson' : selectedCarId) : selectedCaravanId;
     loadCustomBase(newKind, defaultId);
   });
 });

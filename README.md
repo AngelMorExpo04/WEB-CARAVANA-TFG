@@ -1,29 +1,51 @@
-# Visor 3D — Caravana Hobby 460 UFe (TFG)
+# Visor 3D — Caravanas, Coches Tractores y Conjunto Enganchado (TFG)
 
-Aplicación web ligera e interactiva para inspeccionar en 3D el modelo de la caravana **Hobby 460 UFe** (`hobby_460_ufe.glb`) junto con todas sus **cotas técnicas** y **nodos de referencia (Blender → Godot 4)** proyectados directamente sobre el modelo 3D.
+Aplicación web interactiva en **Three.js** para inspeccionar, parametrizar y acoplar en 3D modelos de **caravanas** y **coches tractores** (con interiores completos y nodos **Blender → Godot 4**), proyectando sus cotas técnicas, centros de gravedad, radios de giro y ángulos de articulación directamente sobre la escena 3D.
+
+- **Demo online (GitHub Pages):** https://angelmorexpo04.github.io/WEB-CARAVANA-TFG/
 
 ---
 
-## Características
+## Características principales
 
-- **3 apartados independientes**:
-  1. **Hobby 460 UFe (Original)**: visualiza el modelo real `hobby_460_ufe.glb` con sus cotas oficiales y nodos Blender → Godot 4.
-  2. **Adria Óptima 425 (Original)**: visualiza el modelo real `adria_optima_425.glb` con sus medidas y nodos extraídos automáticamente del propio `.glb`.
-  3. **Personalizar y Exportar**: elige cualquiera de las dos caravanas como base, modifica en tiempo real todos sus parámetros (caja, lanza, eje/ruedas y centro de gravedad) y guarda la nueva caravana en formato `.glb` (lista para Godot 4) o `.json`.
-- **Control orbital completo**: rotar (clic izquierdo), zoom (rueda) y desplazar (clic derecho).
-- **Vistas de cámara predefinidas**: `3D`, `Lateral`, `Planta`, `Frontal`, `Trasera` y `Eje / CG`.
-- **Cotas 3D sobre el modelo**:
-  - **Línea blanca sólida** → Cotas principales / caja.
-  - **Línea ámbar discontinua** → Eje, centro de gravedad y referencias.
-  - **Marcadores cian** → Nodos técnicos (`Empties`) Blender → Godot 4.
-- **Modo Rayos X**: hace semitransparente la carrocería para visualizar internamente el centro de gravedad (`CG_Marker`), el eje (`Axle_Center`) y la vía entre ruedas.
-- **Cambio de unidades en tiempo real**: alterna entre milímetros (`mm`) y metros (`m`).
+### 1. Cuatro apartados integrados
+- **Caravanas**: visualiza los modelos `.glb` originales (**Hobby 460 UFe** y **Adria Óptima 425**) y cualquier caravana personalizada guardada, con cotas 3D, arco máximo de tijera y nodos Blender → Godot 4.
+- **Coches**: visualiza los vehículos tractores `.glb` originales (**Hyundai Tucson 2024** y **Nissan X-Trail T33**) — ambos con **interiores completos visibles a través de cristales transparentes** (asientos, volante, pedales, pantallas, palancas y retrovisores) — así como coches guardados. Muestra todas las cotas geométricas, el arco/radio de giro y las métricas dinámicas y de remolque.
+- **Conjunto (Coche + Caravana enganchados)**:
+  - Permite combinar libremente cualquier **coche tractor** y cualquier **caravana** (tanto originales `.glb` como modelos personalizados guardados en biblioteca).
+  - Alinea automáticamente la bola de enganche del coche (`Hitch_Ball` / `Hitch_Pivot`) con la rótula de la caravana (`Hitch_Pivot`).
+  - Incluye controles en vivo de **ángulo de tijera (articulación)** y **giro de ruedas delanteras**, botón de reseteo a `0°` y exportación de la configuración del conjunto en `.json`.
+  - Calcula en tiempo real la **longitud total del conjunto** y muestra avisos automáticos de compatibilidad (diferencia de altura bola–rótula, anchura caravana vs retrovisores y proximidad al ángulo límite de tijera).
+- **✦ Personalizar y Guardar**:
+  - **Caravanas a medida** (base *Hobby 460 UFe* o *Adria Óptima 425*): edición en tiempo real de caja, lanza, eje/ruedas, suspensión, centro de gravedad y ángulo de tijera.
+  - **Coche tractor a medida** (base *Hyundai Tucson 2024*, constructor SUV 3D detallado): edición en tiempo real de las 12 métricas clave del vehículo tractor:
+    - Voladizo trasero (eje trasero → bola de enganche)
+    - Batalla (distancia entre ejes)
+    - Voladizo delantero y longitud total (calculada con y sin bola)
+    - Altura de la bola de enganche respecto al suelo
+    - Anchura total sin y con retrovisores (actualización 3D en vivo)
+    - Ángulo máximo de giro de las ruedas delanteras y radio de giro exterior
+    - Desmultiplicación de la dirección (vueltas de volante de tope a tope y relación)
+    - Masa en orden de marcha (tara real)
+    - Masa máxima remolcable (MMR con freno)
+    - Carga vertical máxima admitida en la bola (*Stützlast* / valor S)
+    - Tipo de tracción (`FWD` delantera, `RWD` trasera, `AWD` total)
+    - Rigidez de la suspensión trasera (con estimación de hundimiento bajo *Stützlast*)
+  - **Biblioteca persistente (`localStorage`)**: guarda tus caravanas y coches personalizados para volver a editarlos, verlos solos o acoplarlos en el modo **Conjunto**.
+  - **Exportación**: descarga el modelo 3D generado en **`.glb` (glTF 2.0 listo para Godot 4)** o sus parámetros en **`.json`**.
+
+### 2. Visualización e interfaz
+- **Modo Claro / Modo Oscuro**: botón `☀ Modo claro / ☾ Modo oscuro` en la cabecera que cambia entre tema oscuro (negro/ámbar) y tema claro de estudio (blanco/azul), adaptando la interfaz, el fondo 3D, la cuadrícula y los colores de las cotas. La preferencia se guarda en `localStorage`.
+- **Control orbital completo**: rotar (clic izquierdo), zoom hasta el interior de la cabina (`0.35 m`, rueda) y desplazar (clic derecho).
+- **Vistas de cámara predefinidas**: `3D`, `Lateral`, `Planta`, `Frontal`, `Trasera` y `Eje / Enganche`.
+- **Capas configurables y Modo Rayos X**: activa/oculta cotas principales, cotas de eje/CG, nodos `Empties`, arco de tijera/giro, cuadrícula métrica y transparencia Rayos X para inspeccionar el interior y el CG.
+- **Unidades en tiempo real**: alterna entre milímetros (`mm`) y metros (`m`).
 
 ---
 
 ## Cómo ejecutarlo en local
 
-Al cargar un archivo `.glb` mediante `fetch`, los navegadores bloquean la apertura directa con `file://` por política CORS. Es necesario servir los archivos desde un servidor HTTP local.
+Al cargar archivos `.glb` mediante `fetch`, los navegadores bloquean la apertura directa con `file://` por política CORS. Es necesario servir los archivos desde un servidor HTTP local.
 
 ### Opción 1: Usando Node.js (incluido en el proyecto)
 ```bash
@@ -37,7 +59,6 @@ Después abre en tu navegador: **http://localhost:3000**
 ```bash
 python -m http.server 3000
 ```
-O activa **GitHub Pages** en la configuración del repositorio (rama `main`, carpeta `/ (root)`) para verlo directamente online sin instalar nada.
 
 ---
 
@@ -45,36 +66,40 @@ O activa **GitHub Pages** en la configuración del repositorio (rama `main`, car
 
 | Archivo | Descripción |
 | :--- | :--- |
-| `index.html` | Estructura del visor, barra de vistas rápidas y panel técnico lateral. |
-| `style.css` | Estilos de interfaz en tema oscuro tipo plano técnico. |
-| `app.js` | Escena Three.js (`GLTFLoader`, `OrbitControls`, `CSS2DRenderer`), cotas 3D y nodos. |
-| `hobby_460_ufe.glb` | Modelo 3D en formato glTF 2.0 (`+Y Up`) exportado desde Blender. |
+| `index.html` | Estructura del visor, barra de 4 modos, botón de tema claro/oscuro y panel técnico lateral. |
+| `style.css` | Estilos de interfaz para modo oscuro (ámbar) y modo claro (blanco/azul). |
+| `app.js` | Escena Three.js (`GLTFLoader`, `GLTFExporter`, `OrbitControls`, `CSS2DRenderer`), constructores paramétricos 3D, modo Conjunto y biblioteca `localStorage`. |
+| `hobby_460_ufe.glb` | Modelo 3D original de la caravana **Hobby 460 UFe** (`glTF 2.0`, `+Y Up`). |
+| `adria_optima_425.glb` | Modelo 3D original de la caravana **Adria Óptima 425** (`glTF 2.0`, `+Y Up`). |
+| `hyundai_tucson_2024.glb` | Modelo 3D original del **Hyundai Tucson 2024** con interiores completos, cristales transparentes y nodos VR/Godot 4. |
+| `nissan_xtrail_t33.glb` | Modelo 3D original del **Nissan X-Trail T33** con interiores completos, cristales transparentes y nodos VR/Godot 4. |
 | `server.js` | Servidor HTTP estático local sin dependencias externas. |
 
 ---
 
-## Especificación de nodos y medidas (Blender → Godot 4)
+## Referencia de modelos originales y nodos (Blender → Godot 4)
 
-Al exportar desde Blender en formato `.glb` (glTF 2.0 con `+Y Up`), el eje `-Y` de Blender se convierte automáticamente en `-Z` en Godot 4 y Three.js. Situando el origen mundial `(0, 0, 0)` en el suelo justo debajo de la punta de la lanza (rótula), todas las piezas encajan sin rotaciones ni desfases:
+Al exportar desde Blender en formato `.glb` (`glTF 2.0` con `+Y Up`), el eje `-Y` de Blender pasa automáticamente a `-Z` en Godot 4 y Three.js. El visor extrae las cotas y posiciones directamente de los nodos de cada `.glb`:
 
-| Elemento / Nodo en Blender | Coordenadas `(X, Y, Z)` en m | Dimensiones y notas técnicas |
-| :--- | :--- | :--- |
-| **Origen de escena / Suelo bajo rótula** | `(0.000, 0.000, 0.000)` | `X`: derecha (+) / izquierda (-), `-Y`: delante, `+Z`: arriba. |
-| **`Hitch_Pivot`** (Empty de enganche) | `(0.000, 0.000, 0.390)` | Punto exacto donde ancla el `HingeJoint3D` en Godot (norma `0,35–0,42 m`). |
-| **Lanza en V (A-Frame)** | `Y` de `0.000` a `+1.176` | Largo `1.176 m`, altura `0.390 m`, rueda jockey retráctil en `Y = +0.45 m`. |
-| **`Caravan_Body`** (Caja principal) | `X: [-1.150, +1.150]`<br>`Y: [+1.176, +6.640]`<br>`Z: [0.580, 2.631]` | Ancho `2.300 m`, largo caja `5.464 m` (total con lanza `6.640 m`), altura suelo `0.580 m`, techo `2.631 m`. Frontal superior inclinado ~`0.35 m` desde `Z = 1.45 m` hasta `2.631 m`. |
-| **`Axle_Center`** (Eje trasero) | `(0.000, +4.080, 0.315)` | Situado a `4.080 m` detrás de la rótula (voladizo trasero = `2.560 m`). |
-| **`Wheel_L`** (Rueda izquierda) | `(-0.925, +4.080, 0.315)` | Objeto separado con origen en su centro. Radio `0.315 m` (`Ø 0.630 m`), ancho `0.195 m` (`195/70 R14`). |
-| **`Wheel_R`** (Rueda derecha) | `(+0.925, +4.080, 0.315)` | Objeto separado con origen en su centro. Vía total `1.850 m`. |
-| **`CG_Marker`** (Centro de gravedad) | `(0.000, +3.800, 1.100)` | `0.280 m` por delante del eje y `1.100 m` de altura sobre el asfalto. |
+### Caravanas originales
+| Modelo | Largo total (con lanza) | Caja | Lanza | Ancho | Altura techo | Eje (rótula–eje) | Vía / Rueda | Altura rótula |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Hobby 460 UFe** (`hobby_460_ufe.glb`) | `6.640 m` | `5.464 m` | `1.176 m` | `2.300 m` | `2.631 m` | `4.080 m` | `1.850 m` · `Ø 0.630 × 0.195 m` | `0.390 m` |
+| **Adria Óptima 425** (`adria_optima_425.glb`) | `5.614 m` | `4.246 m` | `1.368 m` | `2.100 m` | `2.530 m` | `3.496 m` | `1.926 m` · `Ø 0.560 × 0.165 m` | `0.390 m` |
 
-### Otros parámetros de referencia visualizados
-- **Ángulo máximo de tijera**: `75° – 80°` (arco proyectado sobre el suelo en la rótula).
-- **Recorrido de suspensión estimado**: `60 mm`.
+Nodos principales: `Hitch_Pivot`, `Caravan_Body`, `Axle_Center`, `Wheel_L`, `Wheel_R`, `CG_Marker`.
+
+### Coches tractores originales (con interiores)
+| Modelo | Largo carrocería | Batalla | Voladizo del. | Voladizo tras. (eje→bola) | Ancho (sin / con retrov.) | Altura | Altura bola | Tara / MMR / Valor S |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Hyundai Tucson 2024** (`hyundai_tucson_2024.glb`) | `4.510 m` | `2.680 m` | `0.905 m` | `1.015 m` | `1.865 / 2.210 m` | `1.650 m` | `0.390 m` | `1.620 kg` / `1.650 kg` / `100 kg` |
+| **Nissan X-Trail T33** (`nissan_xtrail_t33.glb`) | `4.680 m` | `2.705 m` | `0.935 m` | `1.130 m` | `1.840 / 2.184 m` | `1.725 m` | `0.390 m` | `1.833 kg` / `1.800 kg` / `100 kg` |
+
+Nodos principales: `Front_Axle_Center`, `Rear_Axle_Center`, `Hitch_Pivot`, `CG_Marker`, `Wheel_FL`, `Wheel_FR`, `Wheel_RL`, `Wheel_RR`, `VR_Driver_Eye_Origin`, `Steering_Wheel`, `Seat_Driver`, `Seat_Passenger`, `Pedal_*`, `Lever_*`, `Screen_*`, `Mirror_*`.
 
 ---
 
 ## Tecnologías
 
 - [Three.js](https://threejs.org/) (`r170`, cargado vía CDN ES Modules sin paso de compilación).
-- HTML5 / CSS3 / JavaScript nativo (ES Modules).
+- HTML5 / CSS3 / JavaScript nativo (ES Modules) + `localStorage`.

@@ -67,11 +67,11 @@ const CAR_CATALOG = {
   tucson: {
     key: 'tucson',
     kind: 'car',
-    file: './hyundai_tucson_2024.glb',
+    file: './hyundai_tucson_2024.glb?v=2',
     fileName: 'hyundai_tucson_2024.glb',
     title: 'Hyundai Tucson 2024',
     shortTitle: 'Tucson 2024',
-    desc: 'SUV tractor Hyundai Tucson 2024 original con bola de enganche y nodos Blender → Godot 4.',
+    desc: 'SUV tractor Hyundai Tucson 2024 original con interior completo, bola de enganche y nodos Blender → Godot 4.',
     spec: {
       name: 'Hyundai Tucson 2024',
       wheelbase: 2.680,
@@ -79,7 +79,7 @@ const CAR_CATALOG = {
       rearOverhangToHitch: 1.015,
       ballProtrusion: 0.090,
       widthNoMirrors: 1.865,
-      widthWithMirrors: 2.090,
+      widthWithMirrors: 2.210,
       height: 1.650,
       hitchHeight: 0.390,
       maxSteerAngle: 36,
@@ -99,11 +99,11 @@ const CAR_CATALOG = {
   xtrail: {
     key: 'xtrail',
     kind: 'car',
-    file: './nissan_xtrail_t33.glb',
+    file: './nissan_xtrail_t33.glb?v=2',
     fileName: 'nissan_xtrail_t33.glb',
     title: 'Nissan X-Trail T33',
     shortTitle: 'X-Trail T33',
-    desc: 'SUV tractor Nissan X-Trail T33 original con bola de enganche y nodos Blender → Godot 4.',
+    desc: 'SUV tractor Nissan X-Trail T33 original con interior completo, bola de enganche y nodos Blender → Godot 4.',
     spec: {
       name: 'Nissan X-Trail T33',
       wheelbase: 2.705,
@@ -111,7 +111,7 @@ const CAR_CATALOG = {
       rearOverhangToHitch: 1.130,
       ballProtrusion: 0.090,
       widthNoMirrors: 1.840,
-      widthWithMirrors: 2.065,
+      widthWithMirrors: 2.184,
       height: 1.725,
       hitchHeight: 0.390,
       maxSteerAngle: 35,
@@ -443,7 +443,7 @@ function extractCarSpecFromGlb(root, fallback) {
 
   const frontAxle = root.getObjectByName('Front_Axle_Center');
   const rearAxle = root.getObjectByName('Rear_Axle_Center');
-  const hitchBall = root.getObjectByName('Hitch_Ball');
+  const hitchBall = root.getObjectByName('Hitch_Ball') || root.getObjectByName('Hitch_Pivot');
 
   let fz = null;
   let rz = null;
@@ -492,7 +492,12 @@ function extractCarSpecFromGlb(root, fallback) {
   if (cgNode) {
     cgNode.getWorldPosition(wp);
     if (wp.y > 0.35 && wp.y < 1.2) spec.cgHeight = round3(wp.y);
-    spec.cgLongitudinal = round3(wp.z);
+    if (fz !== null && rz !== null) {
+      const midAxleZ = (fz + rz) / 2;
+      spec.cgLongitudinal = round3(wp.z - midAxleZ);
+    } else {
+      spec.cgLongitudinal = round3(wp.z);
+    }
   }
 
   return spec;
@@ -577,7 +582,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
 controls.maxPolarAngle = Math.PI * 0.495;
-controls.minDistance = 1.2;
+controls.minDistance = 0.35;
 controls.maxDistance = 36;
 controls.target.set(0, 1.25, -3.32);
 controls.update();
@@ -1530,18 +1535,30 @@ async function loadCatalogGlb(kind, key) {
       glbLoader.load(item.file, resolve, undefined, reject);
     });
 
-    const model = gltf.scene;
+    const rawScene = gltf.scene;
     const bodyMeshes = [];
     const origMats = new Map();
 
-    model.traverse((child) => {
+    rawScene.traverse((child) => {
       if (child.isMesh) {
-        child.castShadow = true;
+        const nameLow = (child.name || '').toLowerCase();
+        const matNameLow = (child.material && child.material.name ? child.material.name : '').toLowerCase();
+        const isTransparentGlass =
+          (child.material && child.material.transparent) ||
+          nameLow.includes('glass_window') ||
+          matNameLow.includes('glass_cab_clear');
+
+        child.castShadow = !isTransparentGlass;
         child.receiveShadow = true;
+
+        if (isTransparentGlass && child.material) {
+          child.material.depthWrite = false;
+        }
+
         const isWheel =
-          (child.name && child.name.toLowerCase().includes('wheel')) ||
+          nameLow.includes('wheel') ||
           (child.parent && child.parent.name && child.parent.name.toLowerCase().includes('wheel'));
-        if (!isWheel) {
+        if (!isWheel && !isTransparentGlass) {
           bodyMeshes.push(child);
           origMats.set(child, child.material);
         }
@@ -1550,9 +1567,29 @@ async function loadCatalogGlb(kind, key) {
 
     const extracted =
       kind === 'car'
-        ? extractCarSpecFromGlb(model, item.spec)
-        : extractCaravanSpecFromGlb(model, item.spec);
+        ? extractCarSpecFromGlb(rawScene, item.spec)
+        : extractCaravanSpecFromGlb(rawScene, item.spec);
     catalog[key].spec = { ...extracted, name: item.title };
+
+    // Normalize car GLB longitudinal origin so it is centered at Z = 0 (compatible with both nose-at-0 and centered GLBs)
+    let model = rawScene;
+    if (kind === 'car') {
+      const hitchNode = rawScene.getObjectByName('Hitch_Ball') || rawScene.getObjectByName('Hitch_Pivot');
+      if (hitchNode) {
+        const wp = new THREE.Vector3();
+        rawScene.updateMatrixWorld(true);
+        hitchNode.getWorldPosition(wp);
+        const cd = getCarDerived(catalog[key].spec);
+        const shiftZ = cd.hitchBallZ - wp.z;
+        if (Math.abs(shiftZ) > 0.01) {
+          const wrapper = new THREE.Group();
+          wrapper.name = `${key}_wrapper`;
+          rawScene.position.z = shiftZ;
+          wrapper.add(rawScene);
+          model = wrapper;
+        }
+      }
+    }
 
     glbCache[cacheKey] = {
       scene: model,
@@ -2390,9 +2427,18 @@ async function refreshSceneAndUI(recenterCamera = false) {
     const caravanMounted = await mountEntry('caravan', coupledCaravanId, coupledCaravanPivot);
     const cd = getCarDerived(carMounted.spec);
 
-    // Position car so its exact Hitch_Ball node sits at Z = 0
-    const hitchObj = carMounted.root.getObjectByName('Hitch_Ball');
-    const actualHitchZ = hitchObj ? hitchObj.position.z : cd.hitchBallZ;
+    // Position car so its exact Hitch_Ball / Hitch_Pivot node sits at Z = 0
+    coupledCarSlot.position.set(0, 0, 0);
+    coupledCarSlot.updateMatrixWorld(true);
+    const hitchObj =
+      carMounted.root.getObjectByName('Hitch_Ball') ||
+      carMounted.root.getObjectByName('Hitch_Pivot');
+    let actualHitchZ = cd.hitchBallZ;
+    if (hitchObj) {
+      const wp = new THREE.Vector3();
+      hitchObj.getWorldPosition(wp);
+      actualHitchZ = wp.z;
+    }
     coupledCarSlot.position.set(0, 0, -actualHitchZ);
 
     // Clamp articulation & steer sliders to current models' limits
